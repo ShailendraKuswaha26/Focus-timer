@@ -307,14 +307,21 @@ export function useCloudMigration({
       !isAuthenticated ||
       !isConvexConfigured ||
       isConvexConnected === false ||
-      !convexUser ||
-      !Array.isArray(convexSessions) ||
-      !Array.isArray(convexCoffee)
+      !convexUser
     ) {
       return;
     }
 
     const userId = convexUser.id;
+    const owner = getLocalDataOwner();
+    const needsGuestMigrationCheck = owner === null || owner === 'guest';
+    if (
+      needsGuestMigrationCheck &&
+      (!Array.isArray(convexSessions) || !Array.isArray(convexCoffee))
+    ) {
+      return;
+    }
+
     if (syncedUserId === userId || isReconcilingUserIdRef.current === userId) {
       return;
     }
@@ -389,7 +396,9 @@ export function useCloudMigration({
           ? (convexUser.tags as Tag[])
           : DEFAULT_TAGS;
         const isBrandNewEmptyCloudAccount =
+          Array.isArray(convexSessions) &&
           convexSessions.length === 0 &&
+          Array.isArray(convexCoffee) &&
           convexCoffee.length === 0 &&
           areTagsDefault(remoteTags);
 

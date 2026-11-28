@@ -18,6 +18,22 @@ describe("Convex Backend Integration Tests (convex-test)", () => {
     expect(userState?.settings.workDurationMinutes).toBe(25);
     expect(userState?.tags.length).toBeGreaterThanOrEqual(4);
     expect(userState?.tags.some((tag) => tag.id === "tag-study")).toBe(true);
+    expect(userState?.lastSessionCompletedAt).toBeNull();
+
+    await asUser.mutation(api.sessions.record, {
+      tagId: "tag-study",
+      sessionType: "WORK",
+      durationSeconds: 1500,
+      completedAt: "2026-03-10T09:00:00.000Z",
+    });
+    await asUser.mutation(api.sessions.record, {
+      tagId: "tag-study",
+      sessionType: "WORK",
+      durationSeconds: 1500,
+      completedAt: "2026-03-10T11:30:00.000Z",
+    });
+    const updatedUserState = await asUser.query(api.users.current, {});
+    expect(updatedUserState?.lastSessionCompletedAt).toBe("2026-03-10T11:30:00.000Z");
   });
 
   it("deduplicates sessions within ±45s of same sessionType and durationSeconds", async () => {

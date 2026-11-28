@@ -18,6 +18,7 @@ import { telemetryTracker } from '../services';
 interface UseTimerNewDayResetParams {
   sessions: CompletedSession[];
   convexSessions: unknown;
+  lastCloudSessionCompletedAt?: string | null;
   isConvexConfigured: boolean;
   isAuthLoading?: boolean;
   isTimerHydrating?: boolean;
@@ -38,6 +39,7 @@ interface UseTimerNewDayResetParams {
 export function useTimerNewDayReset({
   sessions,
   convexSessions,
+  lastCloudSessionCompletedAt,
   isConvexConfigured,
   isAuthLoading = false,
   isTimerHydrating = false,
@@ -58,10 +60,12 @@ export function useTimerNewDayReset({
       return false;
     }
 
+    const hasResolvedSessionTimestamp =
+      convexSessions !== undefined || lastCloudSessionCompletedAt !== undefined;
     if (
       isConvexConfigured &&
       refs.isAuthenticatedRef.current &&
-      (!hasResolvedRemoteTimer || !hasResolvedRemoteTimerRef.current || convexSessions === undefined)
+      (!hasResolvedRemoteTimer || !hasResolvedRemoteTimerRef.current || !hasResolvedSessionTimestamp)
     ) {
       return false;
     }
@@ -99,10 +103,21 @@ export function useTimerNewDayReset({
       if (pausedAtMs > 0 && nowAlignedMs - pausedAtMs < INACTIVITY_THRESHOLD_MS) return false;
     }
 
+    const parsedCloudLatestMs =
+      typeof lastCloudSessionCompletedAt === 'string'
+        ? Date.parse(lastCloudSessionCompletedAt)
+        : NaN;
+    const effectiveLastSessionTimeMs =
+      isConvexConfigured && refs.isAuthenticatedRef.current && !Array.isArray(convexSessions)
+        ? Number.isFinite(parsedCloudLatestMs)
+          ? parsedCloudLatestMs
+          : null
+        : getLastSessionCompletedAt(sessions);
+
     if (
       !shouldResetForNewDay({
         now,
-        lastSessionTimeMs: getLastSessionCompletedAt(sessions),
+        lastSessionTimeMs: effectiveLastSessionTimeMs,
         lastResetDayKey: effectiveLastResetDayKey,
         isTimerRunning: false,
       })
@@ -191,6 +206,7 @@ export function useTimerNewDayReset({
   }, [
     sessions,
     convexSessions,
+    lastCloudSessionCompletedAt,
     isConvexConfigured,
     isAuthLoading,
     isTimerHydrating,

@@ -717,6 +717,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useTimerNewDayReset({
     sessions,
     convexSessions: convexSync.convexSessions,
+    lastCloudSessionCompletedAt: convexSync.convexUser?.lastSessionCompletedAt,
     isConvexConfigured,
     isAuthLoading,
     isTimerHydrating,

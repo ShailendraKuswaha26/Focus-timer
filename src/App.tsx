@@ -1,14 +1,37 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { AppProvider, useNavigation } from './context/AppContext';
 import { TimerProvider } from './context/TimerContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { TimerWorkspace } from './components/timer/TimerWorkspace';
-import { CoffeeWorkspace } from './components/coffee/CoffeeWorkspace';
-import { TagManager } from './components/tags/TagManager';
-import { StatisticsView } from './components/stats/StatisticsView';
-import { SettingsView } from './components/settings/SettingsView';
-import { ProfileView } from './components/profile/ProfileView';
+
+const CoffeeWorkspace = lazy(() =>
+  import('./components/coffee/CoffeeWorkspace').then((m) => ({ default: m.CoffeeWorkspace }))
+);
+const TagManager = lazy(() =>
+  import('./components/tags/TagManager').then((m) => ({ default: m.TagManager }))
+);
+const StatisticsView = lazy(() =>
+  import('./components/stats/StatisticsView').then((m) => ({ default: m.StatisticsView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/profile/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+
+const ViewLoadingFallback: React.FC = () => (
+  <div
+    className="w-full max-w-3xl mx-auto py-10 px-4 flex flex-col gap-4 animate-pulse"
+    aria-busy="true"
+    aria-label="Loading view"
+  >
+    <div className="h-7 w-36 rounded-full bg-md-surface-container-highest" />
+    <div className="h-32 w-full rounded-3xl bg-md-surface-container-low border border-md-outline-variant/20" />
+    <div className="h-24 w-full rounded-3xl bg-md-surface-container-low border border-md-outline-variant/20" />
+  </div>
+);
 
 const MainContent: React.FC = () => {
   const { currentView } = useNavigation();
@@ -90,11 +113,15 @@ const MainContent: React.FC = () => {
             <TimerWorkspace isActiveView={currentView === 'timer'} />
           </div>
 
-          {currentView === 'coffee' && <CoffeeWorkspace />}
-          {currentView === 'tags' && <TagManager />}
-          {currentView === 'stats' && <StatisticsView />}
-          {currentView === 'settings' && <SettingsView />}
-          {currentView === 'profile' && <ProfileView />}
+          {currentView !== 'timer' && (
+            <Suspense fallback={<ViewLoadingFallback />}>
+              {currentView === 'coffee' && <CoffeeWorkspace />}
+              {currentView === 'tags' && <TagManager />}
+              {currentView === 'stats' && <StatisticsView />}
+              {currentView === 'settings' && <SettingsView />}
+              {currentView === 'profile' && <ProfileView />}
+            </Suspense>
+          )}
         </main>
       </div>
     </div>

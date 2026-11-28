@@ -32,8 +32,10 @@ import {
   toCloudSnapshotSettings,
 } from '../services/storage/cloudSnapshotCache';
 import { LAST_DAY_RESET_STORAGE_KEY } from '../utils/newDayCheck';
+import { useNavigation } from './NavigationContext';
 import {
   clearGuestDataModifiedFlag,
+  getLocalDataOwner,
   getLocalDataOwnerUserId,
   markGuestDataModified,
   setLocalDataOwner,
@@ -176,10 +178,47 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const { signIn: startGoogleSignIn } = useSignInWithGoogle(api.auth);
   const { flowError: oauthFlowError } = useOauth();
 
+  const { currentView } = useNavigation();
+  const [hasRequestedSessions, setHasRequestedSessions] = useState<boolean>(false);
+  const [hasRequestedCoffee, setHasRequestedCoffee] = useState<boolean>(false);
+
   const isAuthenticated =
     !isLoggingOut && isConvexAuthAuthenticated && !isConvexAuthLoading;
 
-  const convexSync = useConvexSync(isAuthenticated);
+  useEffect(() => {
+    if (currentView === 'stats' || currentView === 'tags' || currentView === 'profile') {
+      setHasRequestedSessions(true);
+    }
+    if (currentView === 'coffee' || currentView === 'stats' || currentView === 'profile') {
+      setHasRequestedCoffee(true);
+    }
+  }, [currentView]);
+
+  useEffect(() => {
+    if (!isAuthenticated && !isConvexAuthLoading) {
+      setHasRequestedSessions(false);
+      setHasRequestedCoffee(false);
+    }
+  }, [isAuthenticated, isConvexAuthLoading]);
+
+  const localOwnerForSync = isAuthenticated ? getLocalDataOwner() : null;
+  const needsMigrationHistory =
+    isAuthenticated && (localOwnerForSync === null || localOwnerForSync === 'guest');
+
+  const convexSync = useConvexSync(isAuthenticated, {
+    loadSessions:
+      hasRequestedSessions ||
+      needsMigrationHistory ||
+      currentView === 'stats' ||
+      currentView === 'tags' ||
+      currentView === 'profile',
+    loadCoffee:
+      hasRequestedCoffee ||
+      needsMigrationHistory ||
+      currentView === 'coffee' ||
+      currentView === 'stats' ||
+      currentView === 'profile',
+  });
   const {
     isConvexConfigured,
     isConvexConnected,
