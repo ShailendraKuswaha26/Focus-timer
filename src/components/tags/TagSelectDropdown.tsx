@@ -9,12 +9,16 @@ export interface TagSelectDropdownProps {
   selectedTagId: string | null;
   onSelectTagId: (tagId: string | null) => void;
   variant?: 'timer' | 'coffee';
+  isSkeleton?: boolean;
+  disabled?: boolean;
 }
 
 export const TagSelectDropdown: React.FC<TagSelectDropdownProps> = ({
   selectedTagId,
   onSelectTagId,
   variant = 'timer',
+  isSkeleton = false,
+  disabled = false,
 }) => {
   const { activeTags } = useData();
   const [isOpen, setIsOpen] = useState(false);
@@ -22,6 +26,12 @@ export const TagSelectDropdown: React.FC<TagSelectDropdownProps> = ({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wasModalOpenRef = useRef(false);
+
+  useEffect(() => {
+    if ((disabled || isSkeleton) && isOpen) {
+      setIsOpen(false);
+    }
+  }, [disabled, isSkeleton, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -59,6 +69,15 @@ export const TagSelectDropdown: React.FC<TagSelectDropdownProps> = ({
     wasModalOpenRef.current = isModalOpen;
   }, [isModalOpen]);
 
+  if (isSkeleton) {
+    return (
+      <div
+        aria-hidden="true"
+        className="min-h-[48px] md:min-h-[38px] w-36 rounded-2xl md:rounded-full bg-md-surface-container-high border border-md-outline-variant/60 animate-pulse"
+      />
+    );
+  }
+
   const currentTag = activeTags.find((t) => t.id === selectedTagId);
   const menuTitle = variant === 'coffee' ? 'Choose Tag for Cup' : 'Tags';
 
@@ -68,12 +87,19 @@ export const TagSelectDropdown: React.FC<TagSelectDropdownProps> = ({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
+        aria-disabled={disabled || undefined}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          if (disabled) return;
+          setIsOpen(!isOpen);
+        }}
         className={clsx(
           'flex items-center gap-3 md:gap-2.5 min-h-[48px] md:min-h-0 px-5 py-2.5 md:px-4 md:py-2 rounded-2xl md:rounded-full transition-colors duration-150 border text-sm font-semibold md:font-medium text-md-on-surface shadow-xs select-none touch-manipulation',
-          isOpen
+          disabled
+            ? 'bg-white border-md-outline-variant opacity-60 cursor-not-allowed'
+            : isOpen
             ? 'bg-white border-md-primary/50 ring-2 ring-md-primary/10'
             : 'bg-white hover:bg-md-surface-container active:bg-md-surface-container-high border-md-outline-variant'
         )}

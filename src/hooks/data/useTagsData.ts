@@ -9,11 +9,15 @@ import {
 } from '../../context/services';
 import { useAuthProfile } from '../../context/AuthProfileContext';
 import { markGuestDataModified } from '../../services/sync/offlineOutbox';
+import { patchCloudSnapshot } from '../../services/storage/cloudSnapshotCache';
 
 interface UseTagsDataParams {
   isAuthenticated: boolean;
   isLoggingOut?: boolean;
   isAdoptionPaused?: boolean;
+  isExpectingCloudSession?: boolean;
+  cachedCloudTags?: Tag[];
+  cachedActiveTagId?: string | null;
   convexSync: ReturnType<typeof useAuthProfile>['convexSync'];
   setSessions: React.Dispatch<React.SetStateAction<CompletedSession[]>>;
   setCoffeeCups: React.Dispatch<React.SetStateAction<CoffeeCup[]>>;
@@ -23,6 +27,9 @@ export function useTagsData({
   isAuthenticated,
   isLoggingOut = false,
   isAdoptionPaused = false,
+  isExpectingCloudSession = false,
+  cachedCloudTags,
+  cachedActiveTagId,
   convexSync,
   setSessions,
   setCoffeeCups,
@@ -31,14 +38,21 @@ export function useTagsData({
   const isCloudMode = isConvexConfigured && isAuthenticated;
   const isCloudModeRef = useRef<boolean>(isCloudMode);
   isCloudModeRef.current = isCloudMode;
+  const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
+  isExpectingCloudSessionRef.current = isExpectingCloudSession;
 
   const [guestTags, setGuestTags] = useState<Tag[]>(DEFAULT_TAGS);
   const [activeTagId, setActiveTagIdState] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('active_tag_id_v1') || null;
-    } catch {
-      return null;
+    if (isExpectingCloudSession && cachedActiveTagId !== undefined) {
+      return cachedActiveTagId;
     }
+    try {
+      const stored = localStorage.getItem('active_tag_id_v1');
+      if (stored) return stored;
+    } catch {
+      // Ignore storage error
+    }
+    return null;
   });
   const activeTagIdRef = useRef<string | null>(activeTagId);
   activeTagIdRef.current = activeTagId;
@@ -81,6 +95,7 @@ export function useTagsData({
   const wasAuthenticatedOrLoggingOutRef = useRef<boolean>(
     isAuthenticated || isLoggingOut
   );
+  const wasExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
 
   // Initial load of guest tags from localStorage
   useEffect(() => {
@@ -88,7 +103,7 @@ export function useTagsData({
     tagRepository.getAll().then((loaded) => {
       if (cancelled) return;
       setGuestTags(loaded);
-      if (!isCloudModeRef.current) {
+      if (!isCloudModeRef.current && !isExpectingCloudSessionRef.current) {
         ensureValidActiveTag(loaded);
       }
     });
@@ -97,14 +112,21 @@ export function useTagsData({
     };
   }, [ensureValidActiveTag]);
 
-  // Reload guest tags from storage once sign-out completes or session drops,
-  // avoiding hardcoded DEFAULT_TAGS that would overwrite local guest deletions.
+  // Reload guest tags from storage once sign-out completes, session drops, or a cold-start
+  // expected cloud session settles unauthenticated (expired token), avoiding hardcoded DEFAULT_TAGS.
   useEffect(() => {
     const isAuthOrLoggingOut = isAuthenticated || isLoggingOut;
     const wasAuthOrLoggingOut = wasAuthenticatedOrLoggingOutRef.current;
     wasAuthenticatedOrLoggingOutRef.current = isAuthOrLoggingOut;
 
-    if (wasAuthOrLoggingOut && !isAuthOrLoggingOut) {
+    const wasExpectingCloud = wasExpectingCloudSessionRef.current;
+    wasExpectingCloudSessionRef.current = isExpectingCloudSession;
+
+    const exitedCloudToGuest =
+      (wasAuthOrLoggingOut && !isAuthOrLoggingOut && !isExpectingCloudSession) ||
+      (wasExpectingCloud && !isExpectingCloudSession && !isAuthOrLoggingOut);
+
+    if (exitedCloudToGuest) {
       let cancelled = false;
       tagRepository.getAll().then((loaded) => {
         if (cancelled) return;
@@ -115,22 +137,33 @@ export function useTagsData({
         cancelled = true;
       };
     }
-  }, [isAuthenticated, isLoggingOut, ensureValidActiveTag]);
+  }, [isAuthenticated, isLoggingOut, isExpectingCloudSession, ensureValidActiveTag]);
 
   // When signed in, Convex user.tags is the direct source of truth.
-  // Return [] while convexUser is still loading so deleted default tags never flash back.
+  // While hydrating, serve cached cloud tags if available (or [] on cache miss so guest defaults never flash).
   const tags = useMemo<Tag[]>(() => {
     if (isCloudMode) {
-      return Array.isArray(convexUser?.tags) ? (convexUser.tags as Tag[]) : [];
+      if (Array.isArray(convexUser?.tags)) return convexUser.tags as Tag[];
+      return cachedCloudTags ?? [];
+    }
+    if (isExpectingCloudSession) {
+      return cachedCloudTags ?? [];
     }
     return guestTags;
-  }, [isCloudMode, convexUser?.tags, guestTags]);
+  }, [isCloudMode, isExpectingCloudSession, convexUser?.tags, cachedCloudTags, guestTags]);
 
   useEffect(() => {
     if (isCloudMode && !isAdoptionPaused && Array.isArray(convexUser?.tags)) {
       ensureValidActiveTag(convexUser.tags as Tag[]);
     }
   }, [isCloudMode, isAdoptionPaused, convexUser?.tags, ensureValidActiveTag]);
+
+  // Persist settled activeTagId to cloud snapshot for instant cold-start hydration
+  useEffect(() => {
+    if (!isCloudMode || isAdoptionPaused || !convexUser?.id) return;
+    if (!Array.isArray(convexUser.tags)) return;
+    patchCloudSnapshot(convexUser.id, { activeTagId: activeTagIdRef.current });
+  }, [isCloudMode, isAdoptionPaused, convexUser?.id, convexUser?.tags, activeTagId]);
 
   const createTag = useCallback(
     async (input: CreateTagInput): Promise<Tag> => {
@@ -150,6 +183,10 @@ export function useTagsData({
             };
         setActiveTagId(tag.id);
         return tag;
+      }
+
+      if (isExpectingCloudSessionRef.current) {
+        throw new Error('Cloud session is still syncing. Please try again in a moment.');
       }
 
       const created = await tagRepository.create(input);
@@ -174,6 +211,10 @@ export function useTagsData({
         return (updated as Tag | null) ?? null;
       }
 
+      if (isExpectingCloudSessionRef.current) {
+        return null;
+      }
+
       const result = await tagRepository.update(id, updates);
       markGuestDataModified();
       const updated = await tagRepository.getAll();
@@ -195,6 +236,10 @@ export function useTagsData({
         return (updated as Tag | null) ?? null;
       }
 
+      if (isExpectingCloudSessionRef.current) {
+        return null;
+      }
+
       const result = await tagRepository.archive(id);
       markGuestDataModified();
       const updated = await tagRepository.getAll();
@@ -213,6 +258,10 @@ export function useTagsData({
       if (isCloudMode) {
         const updated = await convexMutations.updateTag({ id, isArchived: false });
         return (updated as Tag | null) ?? null;
+      }
+
+      if (isExpectingCloudSessionRef.current) {
+        return null;
       }
 
       const result = await tagRepository.unarchive(id);
@@ -236,6 +285,10 @@ export function useTagsData({
         }
         const res = await convexMutations.removeTag({ id });
         return Boolean(res);
+      }
+
+      if (isExpectingCloudSessionRef.current) {
+        return false;
       }
 
       const success = await tagRepository.delete(id);

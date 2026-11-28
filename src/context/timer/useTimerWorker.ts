@@ -42,6 +42,7 @@ interface UseTimerWorkerParams {
   handleCompleteRef: React.MutableRefObject<(silent?: boolean) => void>;
   shouldDeferExpiredCompletion?: () => boolean;
   shouldPersistLocallyRef?: React.MutableRefObject<boolean>;
+  isSkeleton?: boolean;
   onStaleExpiration: () => void;
   setRemainingSeconds: React.Dispatch<React.SetStateAction<number>>;
 }
@@ -65,6 +66,7 @@ export const useTimerWorker = ({
   handleCompleteRef,
   shouldDeferExpiredCompletion,
   shouldPersistLocallyRef,
+  isSkeleton = false,
   onStaleExpiration,
   setRemainingSeconds,
 }: UseTimerWorkerParams) => {
@@ -84,6 +86,11 @@ export const useTimerWorker = ({
   useEffect(() => {
     if (typeof document === 'undefined') return;
 
+    if (isSkeleton) {
+      document.title = 'Pomodor - Focus timer';
+      return;
+    }
+
     const mode =
       sessionType === 'WORK'
         ? 'Focus'
@@ -101,7 +108,7 @@ export const useTimerWorker = ({
     } else {
       document.title = 'Pomodor - Focus timer';
     }
-  }, [status, remainingSeconds, sessionType]);
+  }, [status, remainingSeconds, sessionType, isSkeleton]);
 
   // Main countdown tick execution; returns active diffSec if still running, or null if stopped/completed
   const executeTick = useCallback((): number | null => {

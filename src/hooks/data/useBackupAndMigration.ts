@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Tag } from '../../types/tag';
 import { CompletedSession } from '../../types/session';
 import { BackupData, UserProfile } from '../../types/user';
@@ -11,6 +11,7 @@ import {
   telemetryTracker,
 } from '../../context/services';
 import { useAuthProfile } from '../../context/AuthProfileContext';
+import { clearCloudSnapshot } from '../../services/storage/cloudSnapshotCache';
 
 export function sanitizeProfileForExport(
   profile: UserProfile | null | undefined
@@ -25,6 +26,8 @@ export function sanitizeProfileForExport(
 
 interface UseBackupAndMigrationParams {
   isAuthenticated: boolean;
+  isExpectingCloudSession?: boolean;
+  isCloudUserHydrating?: boolean;
   profile: ReturnType<typeof useAuthProfile>['profile'];
   settings: ReturnType<typeof useAuthProfile>['settings'];
   resetProfileToDefaults: ReturnType<typeof useAuthProfile>['resetProfileToDefaults'];
@@ -42,6 +45,8 @@ interface UseBackupAndMigrationParams {
 
 export function useBackupAndMigration({
   isAuthenticated,
+  isExpectingCloudSession = false,
+  isCloudUserHydrating = false,
   profile,
   settings,
   resetProfileToDefaults,
@@ -58,6 +63,10 @@ export function useBackupAndMigration({
 }: UseBackupAndMigrationParams) {
   const { isConvexConfigured, mutations: convexMutations } = convexSync;
   const isCloudMode = isConvexConfigured && isAuthenticated;
+  const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
+  isExpectingCloudSessionRef.current = isExpectingCloudSession;
+  const isCloudUserHydratingRef = useRef<boolean>(isCloudUserHydrating);
+  isCloudUserHydratingRef.current = isCloudUserHydrating;
 
   const exportBackup = useCallback((): BackupData => {
     const sortedSessions = [...sessions].sort(
@@ -79,6 +88,13 @@ export function useBackupAndMigration({
 
   const resetAllData = useCallback(
     async (scope: 'sessions-only' | 'factory-reset'): Promise<void> => {
+      if (
+        isCloudUserHydratingRef.current ||
+        (!isCloudMode && isExpectingCloudSessionRef.current)
+      ) {
+        throw new Error('Cloud session is still syncing. Please try again in a moment.');
+      }
+
       await sessionRepository.clear();
       await coffeeRepository.clear();
       await telemetryTracker.clearAll();
@@ -93,6 +109,7 @@ export function useBackupAndMigration({
       setCoffeeCups([]);
 
       if (scope === 'factory-reset') {
+        clearCloudSnapshot();
         const defaultTags = await tagRepository.resetToDefaults();
         await resetSettingsToDefaults();
         await resetProfileToDefaults();

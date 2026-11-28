@@ -10,7 +10,7 @@ import React, {
 import { SessionType, TimerStatus } from '../types/timer';
 import { UserSettings, DEFAULT_SETTINGS } from '../types/settings';
 import { DEFAULT_TAGS } from '../types/tag';
-import { useAuthProfile } from './AuthProfileContext';
+import { CLOUD_HYDRATION_TIMEOUT_MS, useAuthProfile } from './AuthProfileContext';
 import { useData } from './DataContext';
 import { wakeLockService } from '../services/screen/WakeLockService';
 import { getDurationForType as getBaseDurationForType } from '../utils/timerTransitions';
@@ -20,6 +20,10 @@ import {
   loadInitialTimerState,
   saveTimerState,
 } from './timer/timerPersistence';
+import {
+  patchCloudSnapshot,
+  projectCachedTimerState,
+} from '../services/storage/cloudSnapshotCache';
 import { useTimerAlerts } from './timer/useTimerAlerts';
 import {
   TimerSharedRefs,
@@ -39,6 +43,8 @@ export interface TimerContextValue {
   targetEndTime: number | null;
   currentCycle: number;
   maxCycles: number;
+  isTimerHydrating: boolean;
+  isTimerSkeleton: boolean;
   toggleStartPause: () => void;
   resetTimer: () => void;
   skipInterval: () => void;
@@ -55,6 +61,9 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notifications,
     isAuthenticated,
     isAuthLoading,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    cloudSnapshot,
     convexSync,
   } = useAuthProfile();
 
@@ -65,9 +74,33 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [settings]
   );
 
-  const [initialState] = useState<SavedTimerState>(() =>
-    loadInitialTimerState(settings.workDurationMinutes)
+  const hasCachedTimerSnapshot = Boolean(
+    cloudSnapshot?.timer && cloudSnapshot?.settings && Array.isArray(cloudSnapshot?.tags)
   );
+
+  const [initialState] = useState<SavedTimerState>(() => {
+    if (isExpectingCloudSession && hasCachedTimerSnapshot && cloudSnapshot?.timer) {
+      return projectCachedTimerState(cloudSnapshot.timer, settings.workDurationMinutes);
+    }
+    if (isExpectingCloudSession) {
+      const defaultSec = Math.max(1, Math.round(settings.workDurationMinutes * 60));
+      return {
+        sessionType: 'WORK',
+        status: 'IDLE',
+        currentCycle: 1,
+        remainingSeconds: defaultSec,
+        totalSeconds: defaultSec,
+        targetEndTime: null,
+        timerRunId: null,
+        updatedAtMs: 0,
+        activeTagId,
+        deviceId: DEVICE_ID,
+        lastActiveAtMs: Date.now(),
+        wasHidden: false,
+      };
+    }
+    return loadInitialTimerState(settings.workDurationMinutes);
+  });
 
   const [sessionType, setSessionType] = useState<SessionType>(initialState.sessionType);
   const [status, setStatus] = useState<TimerStatus>(initialState.status);
@@ -109,6 +142,13 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     convexSync.devicePushStatus?.registered
   );
   isDevicePushRegisteredRef.current = convexSync.devicePushStatus?.registered;
+
+  const isCachePreviewRef = useRef<boolean>(
+    Boolean(isExpectingCloudSession && hasCachedTimerSnapshot)
+  );
+  const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
+  isExpectingCloudSessionRef.current = isExpectingCloudSession;
+  const wasExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
 
   const serverClockOffsetMsRef = useRef<number>(0);
   const wakeDeferredAtMsRef = useRef<number>(0);
@@ -195,12 +235,14 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isInitialMountDoneRef,
     hasResolvedRemoteTimer,
     hasResolvedRemoteTimerRef,
+    remoteTimer,
     remoteTimerRef,
     isConvexConfigured,
   } = useTimerCloudSync({
     isAuthenticated,
     isAuthLoading,
     isConvexConnected: convexSync.isConvexConnected,
+    isCachePreviewRef,
     refs,
     getServerAlignedNowMs,
     commitTimerSnapshot,
@@ -209,13 +251,50 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     triggerCompletionConfetti,
   });
 
+  const [timerHydrationTimedOut, setTimerHydrationTimedOut] = useState<boolean>(false);
+  const timerHydrationDeadlineMsRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isExpectingCloudSession || (hasResolvedRemoteTimer && !isCloudUserHydrating)) {
+      timerHydrationDeadlineMsRef.current = null;
+      setTimerHydrationTimedOut(false);
+      return;
+    }
+    if (!isAuthLoading && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      timerHydrationDeadlineMsRef.current = null;
+      setTimerHydrationTimedOut(true);
+      return;
+    }
+    if (timerHydrationDeadlineMsRef.current === null) {
+      timerHydrationDeadlineMsRef.current = Date.now() + CLOUD_HYDRATION_TIMEOUT_MS;
+    }
+    const remainingMs = Math.max(0, timerHydrationDeadlineMsRef.current - Date.now());
+    if (remainingMs === 0) {
+      setTimerHydrationTimedOut(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setTimerHydrationTimedOut(true);
+    }, remainingMs);
+    return () => clearTimeout(timer);
+  }, [isExpectingCloudSession, hasResolvedRemoteTimer, isCloudUserHydrating, isAuthLoading]);
+
+  const isTimerHydrating =
+    isExpectingCloudSession &&
+    (!hasResolvedRemoteTimer || isCloudUserHydrating) &&
+    !timerHydrationTimedOut;
+  const isTimerSkeleton = isTimerHydrating && !hasCachedTimerSnapshot;
+
+  const isTimerHydratingRef = useRef<boolean>(isTimerHydrating);
+  isTimerHydratingRef.current = isTimerHydrating;
+
   const {
     handleComplete,
     handleStaleExpiration,
-    reset,
-    skip,
-    previousInterval,
-    toggleStartPause,
+    reset: rawReset,
+    skip: rawSkip,
+    previousInterval: rawPreviousInterval,
+    toggleStartPause: rawToggleStartPause,
   } = useTimerActions({
     refs,
     isOnlineAndConnected,
@@ -230,10 +309,80 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     publishLocalTimerState,
   });
 
+  const toggleStartPause = useCallback(() => {
+    if (isTimerHydratingRef.current) return;
+    if (isExpectingCloudSessionRef.current && !isAuthenticatedRef.current) return;
+    const wasCachePreview = isCachePreviewRef.current;
+    isCachePreviewRef.current = false;
+    if (
+      wasCachePreview &&
+      statusRef.current === 'RUNNING' &&
+      targetEndTimeRef.current !== null &&
+      targetEndTimeRef.current <= getServerAlignedNowMs()
+    ) {
+      const duration = getDurationForType(sessionTypeRef.current);
+      localUpdatedAtRef.current = 0;
+      commitTimerSnapshot({
+        status: 'IDLE',
+        remainingSeconds: duration,
+        totalSeconds: duration,
+        targetEndTime: null,
+        timerRunId: null,
+      });
+      wakeLockService.release();
+      return;
+    }
+    rawToggleStartPause();
+  }, [rawToggleStartPause, getServerAlignedNowMs, getDurationForType, commitTimerSnapshot]);
+
+  const reset = useCallback(() => {
+    if (isTimerHydratingRef.current) return;
+    if (isExpectingCloudSessionRef.current && !isAuthenticatedRef.current) return;
+    isCachePreviewRef.current = false;
+    rawReset();
+  }, [rawReset]);
+
+  const skip = useCallback(() => {
+    if (isTimerHydratingRef.current) return;
+    if (isExpectingCloudSessionRef.current && !isAuthenticatedRef.current) return;
+    isCachePreviewRef.current = false;
+    rawSkip();
+  }, [rawSkip]);
+
+  const previousInterval = useCallback(() => {
+    if (isTimerHydratingRef.current) return;
+    if (isExpectingCloudSessionRef.current && !isAuthenticatedRef.current) return;
+    isCachePreviewRef.current = false;
+    rawPreviousInterval();
+  }, [rawPreviousInterval]);
+
   handleCompleteRef.current = handleComplete;
+
+  // Persist live remoteTimer to the read-only cold-start cloud snapshot cache
+  useEffect(() => {
+    if (!isAuthenticated || !convexSync.convexUser?.id || !hasResolvedRemoteTimer) return;
+    if (remoteTimer) {
+      patchCloudSnapshot(convexSync.convexUser.id, {
+        timer: {
+          sessionType: remoteTimer.sessionType,
+          status: remoteTimer.status,
+          currentCycle: remoteTimer.currentCycle,
+          remainingSeconds: remoteTimer.remainingSeconds,
+          totalSeconds: remoteTimer.totalSeconds,
+          targetEndTime: remoteTimer.targetEndTime ?? null,
+          activeTagId: remoteTimer.activeTagId ?? null,
+          updatedAtMs: remoteTimer.updatedAtMs,
+          lastResetDayKey: remoteTimer.lastResetDayKey ?? null,
+        },
+      });
+    } else if (remoteTimer === null) {
+      patchCloudSnapshot(convexSync.convexUser.id, { timer: undefined });
+    }
+  }, [isAuthenticated, convexSync.convexUser?.id, hasResolvedRemoteTimer, remoteTimer]);
 
   // Update IDLE duration when settings change
   useEffect(() => {
+    if (isTimerSkeleton || isTimerHydrating || isCachePreviewRef.current) return;
     if (status !== 'IDLE') return;
     const newDuration = getDurationForType(sessionType);
     if (totalSecondsRef.current === newDuration && remainingSecondsRef.current === newDuration) {
@@ -244,9 +393,18 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTotalSeconds(newDuration);
     setRemainingSeconds(newDuration);
 
+    const isCloudReady =
+      isConvexConfigured &&
+      hasResolvedRemoteTimerRef.current &&
+      !isTimerHydratingRef.current &&
+      !isCachePreviewRef.current;
     const canPublishRemote =
-      isInitialMountDoneRef.current &&
-      (!isConvexConfigured || !isAuthenticatedRef.current || hasResolvedRemoteTimerRef.current) &&
+      (isInitialMountDoneRef.current || isCloudReady) &&
+      !isTimerHydratingRef.current &&
+      !isCachePreviewRef.current &&
+      (!isConvexConfigured ||
+        (!isAuthenticatedRef.current && !isExpectingCloudSessionRef.current) ||
+        hasResolvedRemoteTimerRef.current) &&
       remoteTimerRef.current?.status !== 'RUNNING' &&
       remoteTimerRef.current?.status !== 'PAUSED';
 
@@ -268,6 +426,8 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
     }
   }, [
+    isTimerSkeleton,
+    isTimerHydrating,
     sessionType,
     settings.workDurationMinutes,
     settings.shortBreakDurationMinutes,
@@ -286,9 +446,18 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (prevActiveTagIdRef.current === activeTagId) return;
     prevActiveTagIdRef.current = activeTagId;
+    const isCloudReady =
+      isConvexConfigured &&
+      hasResolvedRemoteTimerRef.current &&
+      !isTimerHydratingRef.current &&
+      !isCachePreviewRef.current;
     if (
-      !isInitialMountDoneRef.current ||
-      (isConvexConfigured && isAuthenticatedRef.current && !hasResolvedRemoteTimerRef.current)
+      (!isInitialMountDoneRef.current && !isCloudReady) ||
+      isTimerHydratingRef.current ||
+      isCachePreviewRef.current ||
+      (isConvexConfigured &&
+        (isAuthenticatedRef.current || isExpectingCloudSessionRef.current) &&
+        !hasResolvedRemoteTimerRef.current)
     ) {
       return;
     }
@@ -307,6 +476,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const wasAuth = wasAuthenticatedRef.current;
     wasAuthenticatedRef.current = isAuthenticated;
     if (wasAuth && !isAuthenticated) {
+      isCachePreviewRef.current = false;
       const defaultDuration = Math.max(1, Math.round(DEFAULT_SETTINGS.workDurationMinutes * 60));
       serverClockOffsetMsRef.current = 0;
       localUpdatedAtRef.current = 0;
@@ -327,6 +497,29 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [isAuthenticated, isAuthLoading, commitTimerSnapshot]);
 
+  // Cold-start expected cloud session settled unauthenticated (expired token):
+  // discard any cached cloud preview and reload guest timer state without writing cloud preview to guest storage.
+  useEffect(() => {
+    const wasExpecting = wasExpectingCloudSessionRef.current;
+    wasExpectingCloudSessionRef.current = isExpectingCloudSession;
+    if (wasExpecting && !isExpectingCloudSession && !isAuthenticated) {
+      isCachePreviewRef.current = false;
+      wakeLockService.release();
+      const guestState = loadInitialTimerState(settingsRef.current.workDurationMinutes);
+      localUpdatedAtRef.current =
+        typeof guestState.updatedAtMs === 'number' ? guestState.updatedAtMs : 0;
+      commitTimerSnapshot({
+        sessionType: guestState.sessionType,
+        status: guestState.status,
+        currentCycle: guestState.currentCycle,
+        totalSeconds: guestState.totalSeconds,
+        remainingSeconds: guestState.remainingSeconds,
+        targetEndTime: guestState.targetEndTime,
+        timerRunId: guestState.timerRunId || null,
+      });
+    }
+  }, [isExpectingCloudSession, isAuthenticated, commitTimerSnapshot]);
+
   // Reset timer state and cancel any active Convex timer on Danger Zone resetAllData
   useEffect(() => {
     if (!resetEvent || resetEvent.id === lastHandledResetIdRef.current) return;
@@ -341,6 +534,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const resetTagId =
       scope === 'factory-reset' ? (DEFAULT_TAGS[0]?.id ?? null) : activeTagIdRef.current;
 
+    isCachePreviewRef.current = false;
     localUpdatedAtRef.current = nowMs;
     commitTimerSnapshot({
       sessionType: 'WORK',
@@ -374,15 +568,16 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   }, [resetEvent, getDurationForType, getServerAlignedNowMs, commitTimerSnapshot, publishLocalTimerState]);
 
-  const shouldPersistLocallyRef = useRef<boolean>(
-    !(isConvexConfigured && (isAuthenticated || isAuthLoading))
-  );
-  shouldPersistLocallyRef.current = !(isConvexConfigured && (isAuthenticated || isAuthLoading));
+  const shouldPersistLocally =
+    !(isConvexConfigured && (isAuthenticated || isAuthLoading || isExpectingCloudSession)) &&
+    !isCachePreviewRef.current;
+  const shouldPersistLocallyRef = useRef<boolean>(shouldPersistLocally);
+  shouldPersistLocallyRef.current = shouldPersistLocally;
 
   // Persist timer state to localStorage strictly in guest mode (Convex is source of truth when signed in)
   const persistedRemainingSeconds = status === 'RUNNING' ? null : remainingSeconds;
   useEffect(() => {
-    if (isConvexConfigured && (isAuthenticated || isAuthLoading)) return;
+    if (!shouldPersistLocallyRef.current) return;
     saveTimerState({
       sessionType: sessionTypeRef.current,
       status: statusRef.current,
@@ -401,6 +596,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isConvexConfigured,
     isAuthenticated,
     isAuthLoading,
+    isExpectingCloudSession,
     sessionType,
     status,
     currentCycle,
@@ -447,8 +643,16 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [status, settings.soundEnabled, sound]);
 
   // When signed in and connected to Convex, defer completion to server-scheduled onTimerCompleted.
-  // When signed in and temporarily reconnecting (e.g. wake from sleep), wait up to 2.5s before falling back.
+  // Also defer while cloud hydration, read-only cache preview, or unresolved cloud auth is active
+  // so expired cached timers never fire duplicate local completions or write into guest storage.
   const shouldDeferExpiredCompletion = useCallback(() => {
+    if (
+      isTimerHydratingRef.current ||
+      isCachePreviewRef.current ||
+      (isExpectingCloudSessionRef.current && !isAuthenticatedRef.current)
+    ) {
+      return true;
+    }
     if (isOnlineAndConnected()) {
       wakeDeferredAtMsRef.current = 0;
       return true;
@@ -464,10 +668,32 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return false;
   }, [isOnlineAndConnected, isConvexConfigured]);
 
+  const guardedOnStaleExpiration = useCallback(() => {
+    if (
+      isTimerHydratingRef.current ||
+      isCachePreviewRef.current ||
+      (isExpectingCloudSessionRef.current && !isAuthenticatedRef.current)
+    ) {
+      return;
+    }
+    handleStaleExpiration();
+  }, [handleStaleExpiration]);
+
+  // Synchronously align IDLE duration on the first non-skeleton render when remoteTimer is absent,
+  // avoiding a 1-frame 25:00 flash before the passive settings-sync effect commits.
+  const expectedIdleDuration =
+    !isTimerHydrating && !isCachePreviewRef.current && status === 'IDLE' && !remoteTimer
+      ? getDurationForType(sessionType)
+      : null;
+  const exposedRemainingSeconds =
+    expectedIdleDuration !== null ? expectedIdleDuration : remainingSeconds;
+  const exposedTotalSeconds =
+    expectedIdleDuration !== null ? expectedIdleDuration : totalSeconds;
+
   useTimerWorker({
     status,
     sessionType,
-    remainingSeconds,
+    remainingSeconds: exposedRemainingSeconds,
     keepAwake: settings.keepAwake !== false,
     statusRef,
     sessionTypeRef,
@@ -483,7 +709,8 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     handleCompleteRef,
     shouldDeferExpiredCompletion,
     shouldPersistLocallyRef,
-    onStaleExpiration: handleStaleExpiration,
+    isSkeleton: isTimerSkeleton,
+    onStaleExpiration: guardedOnStaleExpiration,
     setRemainingSeconds,
   });
 
@@ -492,6 +719,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     convexSessions: convexSync.convexSessions,
     isConvexConfigured,
     isAuthLoading,
+    isTimerHydrating,
     hasResolvedRemoteTimer,
     hasResolvedRemoteTimerRef,
     remoteTimerRef,
@@ -506,11 +734,13 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => ({
       sessionType,
       status,
-      remainingSeconds,
-      totalSeconds,
+      remainingSeconds: exposedRemainingSeconds,
+      totalSeconds: exposedTotalSeconds,
       targetEndTime,
       currentCycle,
       maxCycles: settings.longBreakInterval,
+      isTimerHydrating,
+      isTimerSkeleton,
       toggleStartPause,
       resetTimer: reset,
       skipInterval: skip,
@@ -519,11 +749,13 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [
       sessionType,
       status,
-      remainingSeconds,
-      totalSeconds,
+      exposedRemainingSeconds,
+      exposedTotalSeconds,
       targetEndTime,
       currentCycle,
       settings.longBreakInterval,
+      isTimerHydrating,
+      isTimerSkeleton,
       toggleStartPause,
       reset,
       skip,

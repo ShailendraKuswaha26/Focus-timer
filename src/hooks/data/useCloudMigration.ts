@@ -17,6 +17,7 @@ import {
   hasGuestDataBeenModified,
   setLocalDataOwner,
 } from '../../services/sync/offlineOutbox';
+import { clearCloudSnapshot, readCloudSnapshot } from '../../services/storage/cloudSnapshotCache';
 
 const BACKUP_CHUNK_SIZE = 400;
 const TAG_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -335,6 +336,9 @@ export function useCloudMigration({
         }
 
         if (owner !== null && owner !== 'guest') {
+          if (!readCloudSnapshot(userId)) {
+            clearCloudSnapshot();
+          }
           await clearLocalGuestRepositories();
           setLocalDataOwner(`user:${userId}`);
           if (!cancelled) {

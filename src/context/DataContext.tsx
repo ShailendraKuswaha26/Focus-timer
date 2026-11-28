@@ -41,6 +41,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const {
     isAuthenticated,
     isLoggingOut,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    cloudSnapshot,
     profile,
     settings,
     resetProfileToDefaults,
@@ -67,6 +70,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   } = useSessionsData({
     isAuthenticated,
     isAdoptionPaused: isSyncGateActive,
+    isExpectingCloudSession,
     convexSync,
   });
 
@@ -78,6 +82,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   } = useCoffeeData({
     isAuthenticated,
     isAdoptionPaused: isSyncGateActive,
+    isExpectingCloudSession,
     convexSync,
   });
 
@@ -96,6 +101,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isAuthenticated,
     isLoggingOut,
     isAdoptionPaused: isSyncGateActive,
+    isExpectingCloudSession,
+    cachedCloudTags: cloudSnapshot?.tags,
+    cachedActiveTagId: cloudSnapshot?.activeTagId,
     convexSync,
     setSessions,
     setCoffeeCups,
@@ -105,6 +113,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const { exportBackup, resetAllData } = useBackupAndMigration({
     isAuthenticated,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
     profile,
     settings,
     resetProfileToDefaults,

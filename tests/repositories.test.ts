@@ -510,5 +510,66 @@ describe("Guest Repositories, Serialization & Backup Export", () => {
       renderToStaticMarkup(React.createElement(Probe));
       expect(capturedTags).toEqual([]);
     });
+
+    it("prioritizes user-scoped cachedActiveTagId (non-null and null) over stale localStorage active_tag_id_v1 when expecting a cloud session", () => {
+      const cloudTag: Tag = {
+        id: "cloud-tag-1",
+        name: "Writing",
+        color: "#1E88E5",
+        isArchived: false,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      };
+      const baseConvexSync = {
+        isConvexConfigured: true,
+        isConvexConnected: false,
+        convexUser: undefined,
+        convexCoffee: undefined,
+        convexSessions: undefined,
+        vapidPublicKey: undefined,
+        devicePushStatus: undefined,
+        mutations: {} as never,
+      };
+
+      // Case 1: non-null cachedActiveTagId overrides stale guest localStorage active_tag_id_v1
+      localStorage.setItem("active_tag_id_v1", "tag-deep-work");
+      let capturedActiveId: string | null = null;
+      const NonNullProbe = () => {
+        const { activeTagId } = useTagsData({
+          isAuthenticated: false,
+          isLoggingOut: false,
+          isExpectingCloudSession: true,
+          cachedCloudTags: [cloudTag],
+          cachedActiveTagId: "cloud-tag-1",
+          convexSync: baseConvexSync,
+          setSessions: vi.fn(),
+          setCoffeeCups: vi.fn(),
+        });
+        capturedActiveId = activeTagId;
+        return null;
+      };
+      renderToStaticMarkup(React.createElement(NonNullProbe));
+      expect(capturedActiveId).toBe("cloud-tag-1");
+
+      // Case 2: explicit null cachedActiveTagId ("No Tag") overrides stale localStorage active_tag_id_v1
+      localStorage.setItem("active_tag_id_v1", "cloud-tag-1");
+      let capturedNullActiveId: string | null = "unset";
+      const NullProbe = () => {
+        const { activeTagId } = useTagsData({
+          isAuthenticated: false,
+          isLoggingOut: false,
+          isExpectingCloudSession: true,
+          cachedCloudTags: [cloudTag],
+          cachedActiveTagId: null,
+          convexSync: baseConvexSync,
+          setSessions: vi.fn(),
+          setCoffeeCups: vi.fn(),
+        });
+        capturedNullActiveId = activeTagId;
+        return null;
+      };
+      renderToStaticMarkup(React.createElement(NullProbe));
+      expect(capturedNullActiveId).toBeNull();
+    });
   });
 });

@@ -58,6 +58,7 @@ interface UseTimerCloudSyncParams {
   isAuthenticated: boolean;
   isAuthLoading?: boolean;
   isConvexConnected?: boolean;
+  isCachePreviewRef?: React.MutableRefObject<boolean>;
   refs: TimerSharedRefs;
   getServerAlignedNowMs: () => number;
   commitTimerSnapshot: (snapshot: TimerSnapshot) => void;
@@ -114,6 +115,7 @@ export const useTimerCloudSync = ({
   isAuthenticated,
   isAuthLoading = false,
   isConvexConnected = true,
+  isCachePreviewRef,
   refs,
   getServerAlignedNowMs,
   commitTimerSnapshot,
@@ -756,6 +758,7 @@ export const useTimerCloudSync = ({
 
   const promoteLocalActiveTimerIfNewer = useCallback(
     (remote: typeof remoteTimer) => {
+      if (isCachePreviewRef?.current) return false;
       if (!isOnlineAndConnected() || refs.statusRef.current !== 'RUNNING') return false;
 
       const nowAligned = getServerAlignedNowMs();
@@ -790,7 +793,7 @@ export const useTimerCloudSync = ({
       );
       return true;
     },
-    [isOnlineAndConnected, refs, getServerAlignedNowMs, publishLocalTimerState]
+    [isCachePreviewRef, isOnlineAndConnected, refs, getServerAlignedNowMs, publishLocalTimerState]
   );
 
   const acknowledgeRemoteRunIfActive = useCallback(
@@ -821,12 +824,38 @@ export const useTimerCloudSync = ({
   useEffect(() => {
     if (!isConvexConfigured || !hasResolvedRemoteTimer) return;
 
+    let wasCachePreview = false;
     if (!hasReconciledSignInRef.current) {
       hasReconciledSignInRef.current = true;
-      if (flushPendingLocalPublish() || promoteLocalActiveTimerIfNewer(remoteTimer)) return;
+      isInitialMountDoneRef.current = true;
+      wasCachePreview = Boolean(isCachePreviewRef?.current);
+      const promoted = flushPendingLocalPublish() || promoteLocalActiveTimerIfNewer(remoteTimer);
+      if (isCachePreviewRef) {
+        isCachePreviewRef.current = false;
+      }
+      if (promoted) return;
+    } else if (isCachePreviewRef?.current) {
+      wasCachePreview = true;
+      isCachePreviewRef.current = false;
     }
 
-    if (!remoteTimer) return;
+    if (!remoteTimer) {
+      if (wasCachePreview) {
+        const workDuration = getDurationForType('WORK');
+        refs.localUpdatedAtRef.current = 0;
+        commitTimerSnapshot({
+          sessionType: 'WORK',
+          status: 'IDLE',
+          currentCycle: 1,
+          totalSeconds: workDuration,
+          remainingSeconds: workDuration,
+          targetEndTime: null,
+          timerRunId: null,
+        });
+        wakeLockService.release();
+      }
+      return;
+    }
 
     const hasRecentLocalAction = Date.now() - refs.lastLocalActionWallMsRef.current < 1500;
     const isNewer = remoteTimer.updatedAtMs > refs.localUpdatedAtRef.current;
@@ -853,7 +882,10 @@ export const useTimerCloudSync = ({
     remoteTimer,
     hasResolvedRemoteTimer,
     isConvexConfigured,
+    isCachePreviewRef,
     refs,
+    getDurationForType,
+    commitTimerSnapshot,
     clearPendingPublish,
     flushPendingLocalPublish,
     promoteLocalActiveTimerIfNewer,
@@ -935,6 +967,7 @@ export const useTimerCloudSync = ({
     isInitialMountDoneRef,
     hasResolvedRemoteTimer,
     hasResolvedRemoteTimerRef,
+    remoteTimer,
     remoteTimerRef,
     isConvexConfigured,
   };

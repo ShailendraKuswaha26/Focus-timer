@@ -20,6 +20,7 @@ interface UseTimerNewDayResetParams {
   convexSessions: unknown;
   isConvexConfigured: boolean;
   isAuthLoading?: boolean;
+  isTimerHydrating?: boolean;
   hasResolvedRemoteTimer: boolean;
   hasResolvedRemoteTimerRef: React.MutableRefObject<boolean>;
   remoteTimerRef: React.MutableRefObject<any>;
@@ -39,6 +40,7 @@ export function useTimerNewDayReset({
   convexSessions,
   isConvexConfigured,
   isAuthLoading = false,
+  isTimerHydrating = false,
   hasResolvedRemoteTimer,
   hasResolvedRemoteTimerRef,
   remoteTimerRef,
@@ -49,6 +51,7 @@ export function useTimerNewDayReset({
   publishLocalTimerState,
 }: UseTimerNewDayResetParams) {
   const checkAndResetForNewDay = useCallback(() => {
+    if (isTimerHydrating) return false;
     if (refs.statusRef.current === 'RUNNING') return false;
 
     if (isConvexConfigured && isAuthLoading) {
@@ -190,6 +193,7 @@ export function useTimerNewDayReset({
     convexSessions,
     isConvexConfigured,
     isAuthLoading,
+    isTimerHydrating,
     hasResolvedRemoteTimer,
     hasResolvedRemoteTimerRef,
     remoteTimerRef,

@@ -74,8 +74,13 @@ export function shouldBlurActiveElementForTimerShortcuts(
 
 export function resolveTimerShortcutAction(
   e: TimerShortcutKeyEventLike,
-  hasOpenOverlay: boolean
+  hasOpenOverlay: boolean,
+  isDisabled: boolean = false
 ): TimerShortcutAction {
+  if (isDisabled) {
+    return null;
+  }
+
   if (e.metaKey || e.ctrlKey || e.altKey) {
     return null;
   }
@@ -115,6 +120,8 @@ export const TimerWorkspace: React.FC<TimerWorkspaceProps> = ({ isActiveView = t
     totalSeconds,
     currentCycle,
     maxCycles,
+    isTimerHydrating,
+    isTimerSkeleton,
     toggleStartPause,
     resetTimer,
     skipInterval,
@@ -147,15 +154,15 @@ export const TimerWorkspace: React.FC<TimerWorkspaceProps> = ({ isActiveView = t
   }, [isActiveView]);
 
   // Keyboard shortcut listener (Space = Toggle, ArrowLeft = Back, ArrowRight = Skip, R = Reset)
-  // Only active when the Timer tab is actively displayed to the user
+  // Only active when the Timer tab is actively displayed and not hydrating cloud state
   useEffect(() => {
-    if (!isActiveView) return;
+    if (!isActiveView || isTimerHydrating) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const hasOpenOverlay = Boolean(
         document.querySelector('[role="dialog"], [role="listbox"]')
       );
-      const action = resolveTimerShortcutAction(e, hasOpenOverlay);
+      const action = resolveTimerShortcutAction(e, hasOpenOverlay, isTimerHydrating);
       if (!action) return;
 
       if (action === 'toggle') {
@@ -174,13 +181,13 @@ export const TimerWorkspace: React.FC<TimerWorkspaceProps> = ({ isActiveView = t
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isActiveView, toggleStartPause, resetTimer, skipInterval, previousInterval]);
+  }, [isActiveView, isTimerHydrating, toggleStartPause, resetTimer, skipInterval, previousInterval]);
 
   return (
     <div className="w-full max-w-xl mx-auto flex flex-col items-center justify-center py-6 px-4">
       {/* Top Tag Selector */}
       <div className="w-full flex flex-col items-center mb-6">
-        <TagSelector />
+        <TagSelector isSkeleton={isTimerSkeleton} disabled={isTimerHydrating} />
       </div>
 
       {/* Central Timer Elements (no box/card container) */}
@@ -189,6 +196,7 @@ export const TimerWorkspace: React.FC<TimerWorkspaceProps> = ({ isActiveView = t
           currentCycle={currentCycle}
           maxCycles={maxCycles}
           sessionType={sessionType}
+          isSkeleton={isTimerSkeleton}
         />
 
         <TimerDisplay
@@ -196,6 +204,7 @@ export const TimerWorkspace: React.FC<TimerWorkspaceProps> = ({ isActiveView = t
           totalSeconds={totalSeconds}
           sessionType={sessionType}
           status={status}
+          isSkeleton={isTimerSkeleton}
         />
 
         <TimerControls
@@ -204,6 +213,7 @@ export const TimerWorkspace: React.FC<TimerWorkspaceProps> = ({ isActiveView = t
           onReset={resetTimer}
           onSkip={skipInterval}
           onPrevious={previousInterval}
+          disabled={isTimerHydrating}
         />
       </div>
 
