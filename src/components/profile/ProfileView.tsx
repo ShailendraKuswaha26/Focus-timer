@@ -13,6 +13,9 @@ export const ProfileView: React.FC = () => {
     auth,
     isAuthenticated,
     isLoggingOut,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    cloudSnapshot,
     loginWithGoogle,
     logout,
     syncWithCloud,
@@ -27,6 +30,7 @@ export const ProfileView: React.FC = () => {
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const hasCachedCloudProfile = isExpectingCloudSession && Boolean(cloudSnapshot?.profile);
 
   return (
     <div className="w-full max-w-3xl mx-auto py-6 px-4 flex flex-col gap-6">
@@ -40,12 +44,15 @@ export const ProfileView: React.FC = () => {
         sessions={sessions}
         tags={tags}
         isAuthenticated={isAuthenticated}
+        hasCachedCloudProfile={hasCachedCloudProfile}
+        isHydrating={isCloudUserHydrating}
         userEmail={auth.user?.email || profile.email}
       />
 
       <CloudSyncCard
         auth={{ ...auth, isAuthenticated }}
         isLoggingOut={isLoggingOut}
+        isHydrating={isCloudUserHydrating}
         loginWithGoogle={loginWithGoogle}
         logout={logout}
         syncWithCloud={syncWithCloud}
@@ -63,6 +70,7 @@ export const ProfileView: React.FC = () => {
         coffeeCups={coffeeCups}
         profile={profile}
         isAuthenticated={isAuthenticated}
+        isHydrating={isCloudUserHydrating}
         resetAllData={resetAllData}
         onStatusMessage={setStatusMessage}
         onErrorMessage={setErrorMessage}

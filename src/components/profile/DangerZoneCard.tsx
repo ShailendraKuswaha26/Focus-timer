@@ -14,6 +14,7 @@ interface DangerZoneCardProps {
   coffeeCups: CoffeeCup[];
   profile: UserProfile;
   isAuthenticated: boolean;
+  isHydrating?: boolean;
   resetAllData: (scope: 'sessions-only' | 'factory-reset') => Promise<void>;
   onStatusMessage: (msg: string | null) => void;
   onErrorMessage: (msg: string | null) => void;
@@ -25,6 +26,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
   coffeeCups,
   profile,
   isAuthenticated,
+  isHydrating = false,
   resetAllData,
   onStatusMessage,
   onErrorMessage,
@@ -42,7 +44,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
   }, []);
 
   const handleConfirmReset = async () => {
-    if (!resetModalScope || isResetting) return;
+    if (!resetModalScope || isResetting || isHydrating) return;
     const scope = resetModalScope;
     setIsResetting(true);
     try {
@@ -95,6 +97,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
             <Button
               variant="outlined"
               size="sm"
+              disabled={isHydrating}
               className="border-md-error/40 text-md-error hover:bg-md-error/10 justify-center w-full mt-2 font-semibold"
               onClick={() => setResetModalScope('sessions-only')}
             >
@@ -117,6 +120,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
             <Button
               variant="filled"
               size="sm"
+              disabled={isHydrating}
               className="bg-md-error hover:bg-red-700 text-white justify-center w-full mt-2 font-semibold"
               onClick={() => setResetModalScope('factory-reset')}
             >

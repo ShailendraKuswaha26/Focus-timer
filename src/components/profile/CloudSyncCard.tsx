@@ -7,6 +7,7 @@ import { AuthState } from '../../types/user';
 interface CloudSyncCardProps {
   auth: AuthState;
   isLoggingOut?: boolean;
+  isHydrating?: boolean;
   loginWithGoogle: () => Promise<void>;
   logout: () => void;
   syncWithCloud: () => Promise<void>;
@@ -15,6 +16,7 @@ interface CloudSyncCardProps {
 export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
   auth,
   isLoggingOut = false,
+  isHydrating = false,
   loginWithGoogle,
   logout,
   syncWithCloud,
@@ -72,6 +74,16 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
               Sync Error: {auth.syncError}
             </div>
           )}
+        </div>
+      ) : isHydrating ? (
+        <div className="flex items-center gap-3 pt-2 border-t border-md-outline-variant/15 text-md-on-surface-variant">
+          <RefreshCw className="w-4 h-4 animate-spin text-md-primary shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-md-on-surface">Restoring cloud session...</p>
+            <p className="text-xs text-md-on-surface-variant mt-0.5">
+              Reconnecting to your account and syncing your latest data.
+            </p>
+          </div>
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-2 border-t border-md-outline-variant/15">

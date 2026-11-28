@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Archive, RotateCcw, Trash2, Edit2, Tag as TagIcon } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { useAuthProfile } from '../../context/AuthProfileContext';
 import { Tag } from '../../types/tag';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
@@ -10,6 +11,8 @@ import { getAlphaColor, sanitizeHexColor } from '../../utils/colors';
 
 export const TagManager: React.FC = () => {
   const { tags, sessions, archiveTag, unarchiveTag, deleteTag } = useData();
+  const { isCloudUserHydrating, cloudSnapshot } = useAuthProfile();
+  const isTagsSkeleton = isCloudUserHydrating && !cloudSnapshot?.tags;
 
 
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
@@ -26,11 +29,13 @@ export const TagManager: React.FC = () => {
   };
 
   const handleEdit = (tag: Tag) => {
+    if (isCloudUserHydrating) return;
     setTagToEdit(tag);
     setIsModalOpen(true);
   };
 
   const handleCreateNew = () => {
+    if (isCloudUserHydrating) return;
     setTagToEdit(null);
     setIsModalOpen(true);
   };
@@ -44,7 +49,12 @@ export const TagManager: React.FC = () => {
         <div>
           <h2 className="text-2xl font-bold text-md-on-surface">Tags</h2>
         </div>
-        <Button onClick={handleCreateNew} variant="filled" className="shadow-xs">
+        <Button
+          onClick={handleCreateNew}
+          disabled={isCloudUserHydrating}
+          variant="filled"
+          className="shadow-xs"
+        >
           <Plus className="w-4 h-4 mr-1.5" />
           <span>New Tag</span>
         </Button>
@@ -63,7 +73,7 @@ export const TagManager: React.FC = () => {
         >
           <span>Active</span>
           <span className="text-xs px-2 py-0.5 rounded-full bg-md-surface-container font-medium">
-            {activeTags.length}
+            {isTagsSkeleton ? '–' : activeTags.length}
           </span>
         </button>
 
@@ -78,13 +88,32 @@ export const TagManager: React.FC = () => {
         >
           <span>Archived</span>
           <span className="text-xs px-2 py-0.5 rounded-full bg-md-surface-container font-medium">
-            {archivedTags.length}
+            {isTagsSkeleton ? '–' : archivedTags.length}
           </span>
         </button>
       </div>
 
       {/* Tags List */}
-      {currentList.length === 0 ? (
+      {isTagsSkeleton && currentList.length === 0 ? (
+        <div
+          className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
+          aria-busy="true"
+          aria-label="Loading tags"
+        >
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="p-4 rounded-3xl bg-md-surface-container-low border border-md-outline-variant/20 flex items-center gap-3.5 animate-pulse"
+            >
+              <div className="w-10 h-10 rounded-2xl bg-md-surface-container-highest shrink-0" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-28 rounded-full bg-md-surface-container-highest" />
+                <div className="h-3 w-36 rounded-full bg-md-surface-container-highest/70" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : currentList.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center border-2 border-dashed border-md-outline-variant/40 rounded-3xl p-6">
           <div className="w-12 h-12 rounded-2xl bg-md-surface-container flex items-center justify-center text-md-outline mb-3">
             {activeTab === 'active' ? <TagIcon className="w-6 h-6" /> : <Archive className="w-6 h-6" />}
@@ -98,7 +127,12 @@ export const TagManager: React.FC = () => {
               : 'Archived tags are hidden from the timer while keeping your stats intact. You can delete or restore them here.'}
           </p>
           {activeTab === 'active' && (
-            <Button onClick={handleCreateNew} variant="tonal" size="sm">
+            <Button
+              onClick={handleCreateNew}
+              disabled={isCloudUserHydrating}
+              variant="tonal"
+              size="sm"
+            >
               <Plus className="w-4 h-4 mr-1.5" />
               <span>Create First Tag</span>
             </Button>
@@ -140,7 +174,8 @@ export const TagManager: React.FC = () => {
                     <>
                       <button
                         onClick={() => handleEdit(tag)}
-                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-md-primary hover:bg-md-surface-container transition-colors shrink-0"
+                        disabled={isCloudUserHydrating}
+                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-md-primary hover:bg-md-surface-container transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Edit Tag"
                         aria-label="Edit Tag"
                       >
@@ -149,11 +184,13 @@ export const TagManager: React.FC = () => {
 
                       <button
                         onClick={() => {
+                          if (isCloudUserHydrating) return;
                           void archiveTag(tag.id).catch((err) =>
                             console.warn('Failed to archive tag:', err)
                           );
                         }}
-                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-amber-600 hover:bg-amber-500/10 transition-colors shrink-0"
+                        disabled={isCloudUserHydrating}
+                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-amber-600 hover:bg-amber-500/10 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Archive Tag (Move to archived list before deleting)"
                         aria-label="Archive Tag"
                       >
@@ -164,11 +201,13 @@ export const TagManager: React.FC = () => {
                     <>
                       <button
                         onClick={() => {
+                          if (isCloudUserHydrating) return;
                           void unarchiveTag(tag.id).catch((err) =>
                             console.warn('Failed to restore tag:', err)
                           );
                         }}
-                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors shrink-0"
+                        disabled={isCloudUserHydrating}
+                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Restore Tag"
                         aria-label="Restore Tag"
                       >
@@ -176,8 +215,12 @@ export const TagManager: React.FC = () => {
                       </button>
 
                       <button
-                        onClick={() => setDeleteConfirmId(tag.id)}
-                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-md-error hover:bg-md-error/10 transition-colors shrink-0"
+                        onClick={() => {
+                          if (isCloudUserHydrating) return;
+                          setDeleteConfirmId(tag.id);
+                        }}
+                        disabled={isCloudUserHydrating}
+                        className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-md-error hover:bg-md-error/10 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Delete Tag Permanently"
                         aria-label="Delete Tag Permanently"
                       >

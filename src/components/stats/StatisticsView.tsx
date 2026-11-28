@@ -24,8 +24,20 @@ import { AllTimeActivityView } from './AllTimeActivityView';
 import { CustomActivityView } from './CustomActivityView';
 
 export const StatisticsView: React.FC = () => {
-  const { auth } = useAuthProfile();
+  const {
+    auth,
+    isAuthenticated,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    convexSync,
+  } = useAuthProfile();
   const { setCurrentView } = useNavigation();
+  const isStatsHydrating =
+    isCloudUserHydrating ||
+    (isExpectingCloudSession &&
+      isAuthenticated &&
+      convexSync.convexSessions === undefined &&
+      convexSync.isConvexConnected);
   const {
     periodType,
     setPeriodType,
@@ -54,8 +66,17 @@ export const StatisticsView: React.FC = () => {
   return (
     <div className="w-full max-w-4xl mx-auto py-6 px-4 flex flex-col gap-6 min-w-0">
       {/* View Header */}
-      <div>
+      <div className="flex items-center justify-between gap-3">
         <h2 className="text-2xl font-bold text-md-on-surface">Statistics</h2>
+        {isStatsHydrating && (
+          <span
+            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-md-surface-container text-xs font-medium text-md-on-surface-variant"
+            aria-live="polite"
+          >
+            <span className="w-2 h-2 rounded-full bg-md-primary animate-pulse" />
+            Syncing cloud history...
+          </span>
+        )}
       </div>
 
       {auth.isTokenExpired && (

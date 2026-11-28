@@ -23,6 +23,8 @@ interface ProfileSummaryCardProps {
   sessions: CompletedSession[];
   tags: Tag[];
   isAuthenticated: boolean;
+  hasCachedCloudProfile?: boolean;
+  isHydrating?: boolean;
   userEmail?: string;
 }
 
@@ -32,6 +34,8 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
   sessions,
   tags,
   isAuthenticated,
+  hasCachedCloudProfile = false,
+  isHydrating = false,
   userEmail,
 }) => {
   const displayName = profile.displayName || 'Focus Practitioner';
@@ -55,6 +59,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
   });
 
   const openEditModal = () => {
+    if (isHydrating) return;
     const initialName = profile.displayName || 'Focus Practitioner';
     const initialEmoji = profile.avatarEmoji;
     const initialGoal = profile.dailyGoalMinutes || 120;
@@ -72,7 +77,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving) return;
+    if (isSaving || isHydrating) return;
     const safeDisplayName = editName.trim().slice(0, 50) || 'Focus Practitioner';
     const safeEmoji = editEmoji.trim().slice(0, 32);
     const parsedMinutes = parseInt(editGoalInput, 10);
@@ -143,7 +148,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
             <div className="w-20 h-20 rounded-3xl bg-md-primary/10 border-2 border-md-primary/30 flex items-center justify-center text-3xl shadow-xs select-none overflow-hidden">
               {profile.avatarEmoji ? (
                 profile.avatarEmoji
-              ) : isAuthenticated && profile.avatarUrl && profile.avatarUrl.startsWith('https://') ? (
+              ) : (isAuthenticated || hasCachedCloudProfile) && profile.avatarUrl && profile.avatarUrl.startsWith('https://') ? (
                 <img
                   src={profile.avatarUrl}
                   alt={displayName}
@@ -156,7 +161,8 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
             </div>
             <button
               onClick={openEditModal}
-              className="absolute -bottom-2 -right-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-md-primary text-md-on-primary hover:bg-[#584192] transition-colors shadow-sm"
+              disabled={isHydrating}
+              className="absolute -bottom-2 -right-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-md-primary text-md-on-primary hover:bg-[#584192] transition-colors shadow-sm disabled:opacity-50 disabled:pointer-events-none"
               title="Change Avatar & Profile"
               aria-label="Change Avatar & Profile"
             >
@@ -170,7 +176,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
                 <h3 className="text-xl font-bold text-md-on-surface">
                   {displayName}
                 </h3>
-                {isAuthenticated && userEmail ? (
+                {(isAuthenticated || hasCachedCloudProfile) && userEmail ? (
                   <span className="inline-flex items-center gap-1 text-xs text-md-on-surface-variant font-mono mt-0.5">
                     <CheckCircle2 className="w-3 h-3 text-emerald-600" /> {userEmail}
                   </span>
@@ -181,7 +187,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
                 )}
               </div>
 
-              <Button variant="outlined" size="sm" onClick={openEditModal}>
+              <Button variant="outlined" size="sm" onClick={openEditModal} disabled={isHydrating}>
                 <Edit2 className="w-3.5 h-3.5 mr-1" />
                 Edit Profile
               </Button>
@@ -200,7 +206,8 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
                   </span>
                   <button
                     onClick={openEditModal}
-                    className="min-h-[44px] px-2.5 py-1 text-xs font-bold text-md-primary hover:underline ml-1 rounded-lg bg-md-primary/10 flex items-center"
+                    disabled={isHydrating}
+                    className="min-h-[44px] px-2.5 py-1 text-xs font-bold text-md-primary hover:underline ml-1 rounded-lg bg-md-primary/10 flex items-center disabled:opacity-50 disabled:pointer-events-none"
                   >
                     Edit Goal
                   </button>
