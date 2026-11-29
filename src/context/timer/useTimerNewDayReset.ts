@@ -36,6 +36,40 @@ interface UseTimerNewDayResetParams {
   ) => void;
 }
 
+export function resolveNewDaySessionTimestamp(params: {
+  sessions: CompletedSession[];
+  convexSessions: unknown;
+  lastCloudSessionCompletedAt?: string | null;
+  isConvexConfigured: boolean;
+  isAuthenticated: boolean;
+}): {
+  hasResolvedSessionTimestamp: boolean;
+  effectiveLastSessionTimeMs: number | null;
+} {
+  const hasResolvedSessionTimestamp =
+    Array.isArray(params.convexSessions) ||
+    params.lastCloudSessionCompletedAt !== undefined;
+
+  const parsedCloudLatestMs =
+    typeof params.lastCloudSessionCompletedAt === 'string'
+      ? Date.parse(params.lastCloudSessionCompletedAt)
+      : NaN;
+
+  const effectiveLastSessionTimeMs =
+    params.isConvexConfigured &&
+    params.isAuthenticated &&
+    !Array.isArray(params.convexSessions)
+      ? Number.isFinite(parsedCloudLatestMs)
+        ? parsedCloudLatestMs
+        : null
+      : getLastSessionCompletedAt(params.sessions);
+
+  return {
+    hasResolvedSessionTimestamp,
+    effectiveLastSessionTimeMs,
+  };
+}
+
 export function useTimerNewDayReset({
   sessions,
   convexSessions,
@@ -60,8 +94,15 @@ export function useTimerNewDayReset({
       return false;
     }
 
-    const hasResolvedSessionTimestamp =
-      convexSessions !== undefined || lastCloudSessionCompletedAt !== undefined;
+    const { hasResolvedSessionTimestamp, effectiveLastSessionTimeMs } =
+      resolveNewDaySessionTimestamp({
+        sessions,
+        convexSessions,
+        lastCloudSessionCompletedAt,
+        isConvexConfigured,
+        isAuthenticated: refs.isAuthenticatedRef.current,
+      });
+
     if (
       isConvexConfigured &&
       refs.isAuthenticatedRef.current &&
@@ -102,17 +143,6 @@ export function useTimerNewDayReset({
       const pausedAtMs = Math.max(refs.localUpdatedAtRef.current, latestRemote?.updatedAtMs ?? 0);
       if (pausedAtMs > 0 && nowAlignedMs - pausedAtMs < INACTIVITY_THRESHOLD_MS) return false;
     }
-
-    const parsedCloudLatestMs =
-      typeof lastCloudSessionCompletedAt === 'string'
-        ? Date.parse(lastCloudSessionCompletedAt)
-        : NaN;
-    const effectiveLastSessionTimeMs =
-      isConvexConfigured && refs.isAuthenticatedRef.current && !Array.isArray(convexSessions)
-        ? Number.isFinite(parsedCloudLatestMs)
-          ? parsedCloudLatestMs
-          : null
-        : getLastSessionCompletedAt(sessions);
 
     if (
       !shouldResetForNewDay({

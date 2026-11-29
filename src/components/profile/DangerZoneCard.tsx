@@ -15,6 +15,8 @@ interface DangerZoneCardProps {
   profile: UserProfile;
   isAuthenticated: boolean;
   isHydrating?: boolean;
+  isHistoryLoading?: boolean;
+  isOfflineUnavailable?: boolean;
   resetAllData: (scope: 'sessions-only' | 'factory-reset') => Promise<void>;
   onStatusMessage: (msg: string | null) => void;
   onErrorMessage: (msg: string | null) => void;
@@ -27,6 +29,8 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
   profile,
   isAuthenticated,
   isHydrating = false,
+  isHistoryLoading = false,
+  isOfflineUnavailable = false,
   resetAllData,
   onStatusMessage,
   onErrorMessage,
@@ -34,6 +38,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
   const [resetModalScope, setResetModalScope] = useState<'sessions-only' | 'factory-reset' | null>(null);
   const [isResetting, setIsResetting] = useState(false);
   const statusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isDangerActionsDisabled = isHydrating || isHistoryLoading || isOfflineUnavailable;
 
   useEffect(() => {
     return () => {
@@ -44,7 +49,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
   }, []);
 
   const handleConfirmReset = async () => {
-    if (!resetModalScope || isResetting || isHydrating) return;
+    if (!resetModalScope || isResetting || isDangerActionsDisabled) return;
     const scope = resetModalScope;
     setIsResetting(true);
     try {
@@ -97,12 +102,22 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
             <Button
               variant="outlined"
               size="sm"
-              disabled={isHydrating}
+              disabled={isDangerActionsDisabled}
               className="border-md-error/40 text-md-error hover:bg-md-error/10 justify-center w-full mt-2 font-semibold"
               onClick={() => setResetModalScope('sessions-only')}
             >
-              <Trash2 className="w-3.5 h-3.5 mr-1.5" />
-              <span>Clear History Only</span>
+              {isOfflineUnavailable ? (
+                <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+              )}
+              <span>
+                {isOfflineUnavailable
+                  ? 'Offline — Reconnect to Reset'
+                  : isHistoryLoading
+                  ? 'Syncing History...'
+                  : 'Clear History Only'}
+              </span>
             </Button>
           </div>
 
@@ -120,12 +135,22 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
             <Button
               variant="filled"
               size="sm"
-              disabled={isHydrating}
+              disabled={isDangerActionsDisabled}
               className="bg-md-error hover:bg-red-700 text-white justify-center w-full mt-2 font-semibold"
               onClick={() => setResetModalScope('factory-reset')}
             >
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              <span>Erase All Data</span>
+              {isOfflineUnavailable ? (
+                <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              )}
+              <span>
+                {isOfflineUnavailable
+                  ? 'Offline — Reconnect to Reset'
+                  : isHistoryLoading
+                  ? 'Syncing History...'
+                  : 'Erase All Data'}
+              </span>
             </Button>
           </div>
         </div>
@@ -155,8 +180,12 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
               <div className="flex flex-col gap-2.5 text-xs">
                 <div className="p-3 rounded-2xl bg-md-error/10 border border-md-error/20 flex flex-col gap-1 text-md-error">
                   <span className="font-bold">Items that will be deleted:</span>
-                  <span>• {sessions.length} completed focus & break sessions</span>
-                  <span>• {coffeeCups.length} logged coffee cups</span>
+                  <span>
+                    • {isOfflineUnavailable ? '—' : isHistoryLoading ? 'Syncing...' : sessions.length} completed focus & break sessions
+                  </span>
+                  <span>
+                    • {isOfflineUnavailable ? '—' : isHistoryLoading ? 'Syncing...' : coffeeCups.length} logged coffee cups
+                  </span>
                 </div>
                 <div className="p-3 rounded-2xl bg-md-surface-container border border-md-outline-variant/15 flex flex-col gap-1 text-md-on-surface-variant">
                   <span className="font-bold text-md-on-surface">Items that are preserved:</span>
@@ -169,8 +198,12 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
               <div className="flex flex-col gap-2.5 text-xs">
                 <div className="p-3 rounded-2xl bg-md-error/10 border border-md-error/20 flex flex-col gap-1 text-md-error">
                   <span className="font-bold">Everything below will be permanently wiped:</span>
-                  <span>• All {sessions.length} completed sessions</span>
-                  <span>• All {coffeeCups.length} coffee cups</span>
+                  <span>
+                    • All {isOfflineUnavailable ? '—' : isHistoryLoading ? 'Syncing...' : sessions.length} completed sessions
+                  </span>
+                  <span>
+                    • All {isOfflineUnavailable ? '—' : isHistoryLoading ? 'Syncing...' : coffeeCups.length} coffee cups
+                  </span>
                   <span>• All {tags.length} custom tags</span>
                   <span>• All timer preferences (reset to defaults)</span>
                   <span>• Profile target and display settings</span>
@@ -194,7 +227,7 @@ export const DangerZoneCard: React.FC<DangerZoneCardProps> = ({
               <Button
                 variant="filled"
                 size="sm"
-                disabled={isResetting}
+                disabled={isResetting || isDangerActionsDisabled}
                 className="bg-md-error text-white hover:bg-red-700 font-semibold disabled:opacity-50"
                 onClick={handleConfirmReset}
               >

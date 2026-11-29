@@ -1,19 +1,13 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import {
+  resolveConvexPreconnectOrigin,
+  type ConvexUrlEnv,
+} from './src/services/convex/convexOrigin.ts';
 
-function convexPreconnectPlugin(convexUrl?: string): Plugin {
-  let convexOrigin: string | null = null;
-  if (convexUrl) {
-    try {
-      const parsed = new URL(convexUrl);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        convexOrigin = parsed.origin;
-      }
-    } catch {
-      convexOrigin = null;
-    }
-  }
+function convexPreconnectPlugin(mode: string, env: ConvexUrlEnv): Plugin {
+  const convexOrigin = resolveConvexPreconnectOrigin(mode, env);
 
   return {
     name: 'convex-preconnect',
@@ -42,7 +36,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      convexPreconnectPlugin(env.VITE_CONVEX_URL),
+      convexPreconnectPlugin(mode, env),
     ],
     server: {
       port: 5173,

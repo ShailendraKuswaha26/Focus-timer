@@ -1,25 +1,31 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { AppProvider, useNavigation } from './context/AppContext';
 import { TimerProvider } from './context/TimerContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { TimerWorkspace } from './components/timer/TimerWorkspace';
+import {
+  ViewErrorBoundary,
+  createRetryableLazyView,
+} from './components/ui/ViewErrorBoundary';
 
-const CoffeeWorkspace = lazy(() =>
-  import('./components/coffee/CoffeeWorkspace').then((m) => ({ default: m.CoffeeWorkspace }))
-);
-const TagManager = lazy(() =>
-  import('./components/tags/TagManager').then((m) => ({ default: m.TagManager }))
-);
-const StatisticsView = lazy(() =>
-  import('./components/stats/StatisticsView').then((m) => ({ default: m.StatisticsView }))
-);
-const SettingsView = lazy(() =>
-  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
-);
-const ProfileView = lazy(() =>
-  import('./components/profile/ProfileView').then((m) => ({ default: m.ProfileView }))
-);
+const lazySecondaryViews = {
+  coffee: createRetryableLazyView(() =>
+    import('./components/coffee/CoffeeWorkspace').then((m) => ({ default: m.CoffeeWorkspace }))
+  ),
+  tags: createRetryableLazyView(() =>
+    import('./components/tags/TagManager').then((m) => ({ default: m.TagManager }))
+  ),
+  stats: createRetryableLazyView(() =>
+    import('./components/stats/StatisticsView').then((m) => ({ default: m.StatisticsView }))
+  ),
+  settings: createRetryableLazyView(() =>
+    import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
+  ),
+  profile: createRetryableLazyView(() =>
+    import('./components/profile/ProfileView').then((m) => ({ default: m.ProfileView }))
+  ),
+} as const;
 
 const ViewLoadingFallback: React.FC = () => (
   <div
@@ -34,8 +40,9 @@ const ViewLoadingFallback: React.FC = () => (
 );
 
 const MainContent: React.FC = () => {
-  const { currentView } = useNavigation();
+  const { currentView, setCurrentView } = useNavigation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [viewRetryNonce, setViewRetryNonce] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
 
   // Scroll to top when switching views on mobile
@@ -113,15 +120,27 @@ const MainContent: React.FC = () => {
             <TimerWorkspace isActiveView={currentView === 'timer'} />
           </div>
 
-          {currentView !== 'timer' && (
-            <Suspense fallback={<ViewLoadingFallback />}>
-              {currentView === 'coffee' && <CoffeeWorkspace />}
-              {currentView === 'tags' && <TagManager />}
-              {currentView === 'stats' && <StatisticsView />}
-              {currentView === 'settings' && <SettingsView />}
-              {currentView === 'profile' && <ProfileView />}
-            </Suspense>
-          )}
+          {currentView !== 'timer' && (() => {
+            const activeLazyView = lazySecondaryViews[currentView];
+            const ActiveSecondaryView = activeLazyView.getComponent();
+            const boundaryKey = `${currentView}-${viewRetryNonce}`;
+            return (
+              <ViewErrorBoundary
+                key={boundaryKey}
+                resetKey={boundaryKey}
+                onError={() => activeLazyView.reset()}
+                onRetry={() => {
+                  activeLazyView.reset();
+                  setViewRetryNonce((n) => n + 1);
+                }}
+                onReturnToTimer={() => setCurrentView('timer')}
+              >
+                <Suspense fallback={<ViewLoadingFallback />}>
+                  <ActiveSecondaryView />
+                </Suspense>
+              </ViewErrorBoundary>
+            );
+          })()}
         </main>
       </div>
     </div>

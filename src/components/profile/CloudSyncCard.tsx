@@ -1,13 +1,15 @@
 import React from 'react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
-import { Cloud, LogOut, RefreshCw } from 'lucide-react';
+import { Cloud, CloudOff, LogOut, RefreshCw } from 'lucide-react';
 import { AuthState } from '../../types/user';
 
 interface CloudSyncCardProps {
   auth: AuthState;
   isLoggingOut?: boolean;
   isHydrating?: boolean;
+  isExpectingCloudSession?: boolean;
+  isOfflineUnavailable?: boolean;
   loginWithGoogle: () => Promise<void>;
   logout: () => void;
   syncWithCloud: () => Promise<void>;
@@ -17,10 +19,19 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
   auth,
   isLoggingOut = false,
   isHydrating = false,
+  isExpectingCloudSession = false,
+  isOfflineUnavailable = false,
   loginWithGoogle,
   logout,
   syncWithCloud,
 }) => {
+  const isAuthenticatedReady =
+    auth.isAuthenticated && !auth.isTokenExpired && Boolean(auth.user);
+  const isAuthenticatedPendingUser =
+    auth.isAuthenticated && !auth.isTokenExpired && !auth.user;
+  const isExpectedCloudSessionPending =
+    !auth.isAuthenticated && isExpectingCloudSession;
+
   return (
     <Card variant="filled" className="p-6 bg-md-surface-container-low border border-md-outline-variant/20 flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -33,12 +44,12 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
           </div>
         </div>
 
-        {auth.isAuthenticated && !auth.isTokenExpired && (
+        {isAuthenticatedReady && (
           <Button
             variant="tonal"
             size="sm"
             onClick={() => syncWithCloud()}
-            disabled={auth.isSyncing || isLoggingOut}
+            disabled={auth.isSyncing || isLoggingOut || isHydrating || isOfflineUnavailable}
           >
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${auth.isSyncing ? 'animate-spin' : ''}`} />
             <span>{auth.isSyncing ? 'Syncing...' : 'Sync Now'}</span>
@@ -46,7 +57,7 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
         )}
       </div>
 
-      {auth.isAuthenticated && !auth.isTokenExpired ? (
+      {isAuthenticatedReady ? (
         <div className="flex flex-col gap-3 pt-2 border-t border-md-outline-variant/15">
           <div className="flex items-center justify-between">
             <div>
@@ -75,6 +86,58 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
             </div>
           )}
         </div>
+      ) : isAuthenticatedPendingUser ? (
+        isHydrating && !isOfflineUnavailable ? (
+          <div className="flex items-center gap-3 pt-2 border-t border-md-outline-variant/15 text-md-on-surface-variant">
+            <RefreshCw className="w-4 h-4 animate-spin text-md-primary shrink-0" />
+            <div>
+              <p className="text-sm font-semibold text-md-on-surface">Restoring cloud session...</p>
+              <p className="text-xs text-md-on-surface-variant mt-0.5">
+                Reconnecting to your account and syncing your latest data.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3 pt-2 border-t border-md-outline-variant/15 text-md-on-surface-variant">
+            <CloudOff className="w-4 h-4 text-md-outline shrink-0" />
+            <div>
+              <p className="text-sm font-semibold text-md-on-surface">
+                Cloud account offline — reconnect to sync
+              </p>
+              <p className="text-xs text-md-on-surface-variant mt-0.5">
+                You are signed in, but your cloud profile could not be reached. Reconnect to resume syncing.
+              </p>
+            </div>
+          </div>
+        )
+      ) : isExpectedCloudSessionPending ? (
+        isHydrating && !isOfflineUnavailable ? (
+          <div className="flex items-center gap-3 pt-2 border-t border-md-outline-variant/15 text-md-on-surface-variant">
+            <RefreshCw className="w-4 h-4 animate-spin text-md-primary shrink-0" />
+            <div>
+              <p className="text-sm font-semibold text-md-on-surface">Restoring cloud session...</p>
+              <p className="text-xs text-md-on-surface-variant mt-0.5">
+                Reconnecting to your account and syncing your latest data.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3 pt-2 border-t border-md-outline-variant/15 text-md-on-surface-variant">
+            <CloudOff className="w-4 h-4 text-md-outline shrink-0" />
+            <div>
+              <p className="text-sm font-semibold text-md-on-surface">
+                {isOfflineUnavailable
+                  ? 'Cloud account offline — reconnect to sync'
+                  : 'Unable to reach your cloud session — reconnect to sync'}
+              </p>
+              <p className="text-xs text-md-on-surface-variant mt-0.5">
+                {isOfflineUnavailable
+                  ? 'Unable to reach your cloud session while offline. Reconnect to restore your account and sync.'
+                  : 'Your cloud session is taking longer than expected to respond. Reconnect or refresh to resume syncing.'}
+              </p>
+            </div>
+          </div>
+        )
       ) : isHydrating ? (
         <div className="flex items-center gap-3 pt-2 border-t border-md-outline-variant/15 text-md-on-surface-variant">
           <RefreshCw className="w-4 h-4 animate-spin text-md-primary shrink-0" />

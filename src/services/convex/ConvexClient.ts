@@ -1,26 +1,27 @@
 import { ConvexReactClient } from "convex/react";
 import { isProduction } from "../../utils/environment";
+import {
+  PROD_CONVEX_URL,
+  DEV_CONVEX_URL,
+  isConfiguredConvexUrl,
+  resolveConvexUrl,
+} from "./convexOrigin";
 
-export const PROD_CONVEX_URL = "https://acrobatic-oyster-97.convex.cloud";
-export const DEV_CONVEX_URL = "https://agile-seahorse-756.eu-west-1.convex.cloud";
+export { PROD_CONVEX_URL, DEV_CONVEX_URL };
 
 // Route production hostnames to prod Convex and local/preview/dev hostnames to dev Convex
 const useProdConvex = import.meta.env.PROD && isProduction();
-export const convexUrl =
-  (typeof window !== "undefined" && (window as any).__CONVEX_URL__) ||
-  (useProdConvex
-    ? (import.meta.env.VITE_CONVEX_PROD_URL ||
-       (import.meta.env.VITE_CONVEX_URL && !import.meta.env.VITE_CONVEX_URL.includes("agile-seahorse")
-         ? import.meta.env.VITE_CONVEX_URL
-         : PROD_CONVEX_URL))
-    : (import.meta.env.VITE_CONVEX_DEV_URL ||
-       (import.meta.env.VITE_CONVEX_URL && !import.meta.env.VITE_CONVEX_URL.includes("acrobatic-oyster")
-         ? import.meta.env.VITE_CONVEX_URL
-         : DEV_CONVEX_URL)));
-
-export const isConvexConfigured = Boolean(
-  convexUrl && !convexUrl.includes("dummy") && !convexUrl.includes("proud-otter")
+export const convexUrl = resolveConvexUrl(
+  useProdConvex,
+  {
+    VITE_CONVEX_PROD_URL: import.meta.env.VITE_CONVEX_PROD_URL,
+    VITE_CONVEX_DEV_URL: import.meta.env.VITE_CONVEX_DEV_URL,
+    VITE_CONVEX_URL: import.meta.env.VITE_CONVEX_URL,
+  },
+  typeof window !== "undefined" ? (window as any).__CONVEX_URL__ : undefined
 );
+
+export const isConvexConfigured = isConfiguredConvexUrl(convexUrl);
 
 export const convexSiteUrl = convexUrl
   ? convexUrl.replace(/\.convex\.cloud\/?$/, ".convex.site")

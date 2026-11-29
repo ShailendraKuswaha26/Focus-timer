@@ -11,9 +11,21 @@ import { getAlphaColor, sanitizeHexColor } from '../../utils/colors';
 
 export const TagManager: React.FC = () => {
   const { tags, sessions, archiveTag, unarchiveTag, deleteTag } = useData();
-  const { isCloudUserHydrating, cloudSnapshot } = useAuthProfile();
+  const {
+    isAuthenticated,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    isCloudWriteBlocked,
+    cloudSnapshot,
+    convexSync,
+  } = useAuthProfile();
   const isTagsSkeleton = isCloudUserHydrating && !cloudSnapshot?.tags;
-
+  const isSessionsLoading =
+    isCloudWriteBlocked ||
+    (isExpectingCloudSession &&
+      isAuthenticated &&
+      convexSync.convexSessions === undefined &&
+      convexSync.isConvexConnected);
 
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -29,13 +41,13 @@ export const TagManager: React.FC = () => {
   };
 
   const handleEdit = (tag: Tag) => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     setTagToEdit(tag);
     setIsModalOpen(true);
   };
 
   const handleCreateNew = () => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     setTagToEdit(null);
     setIsModalOpen(true);
   };
@@ -51,7 +63,7 @@ export const TagManager: React.FC = () => {
         </div>
         <Button
           onClick={handleCreateNew}
-          disabled={isCloudUserHydrating}
+          disabled={isCloudWriteBlocked}
           variant="filled"
           className="shadow-xs"
         >
@@ -129,7 +141,7 @@ export const TagManager: React.FC = () => {
           {activeTab === 'active' && (
             <Button
               onClick={handleCreateNew}
-              disabled={isCloudUserHydrating}
+              disabled={isCloudWriteBlocked}
               variant="tonal"
               size="sm"
             >
@@ -163,7 +175,9 @@ export const TagManager: React.FC = () => {
                       {tag.name}
                     </h4>
                     <p className="text-[11px] text-md-on-surface-variant">
-                      {count} focus session{count === 1 ? '' : 's'} logged
+                      {isSessionsLoading
+                        ? 'Syncing sessions...'
+                        : `${count} focus session${count === 1 ? '' : 's'} logged`}
                     </p>
                   </div>
                 </div>
@@ -174,7 +188,7 @@ export const TagManager: React.FC = () => {
                     <>
                       <button
                         onClick={() => handleEdit(tag)}
-                        disabled={isCloudUserHydrating}
+                        disabled={isCloudWriteBlocked}
                         className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-md-primary hover:bg-md-surface-container transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Edit Tag"
                         aria-label="Edit Tag"
@@ -184,12 +198,12 @@ export const TagManager: React.FC = () => {
 
                       <button
                         onClick={() => {
-                          if (isCloudUserHydrating) return;
+                          if (isCloudWriteBlocked) return;
                           void archiveTag(tag.id).catch((err) =>
                             console.warn('Failed to archive tag:', err)
                           );
                         }}
-                        disabled={isCloudUserHydrating}
+                        disabled={isCloudWriteBlocked}
                         className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-amber-600 hover:bg-amber-500/10 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Archive Tag (Move to archived list before deleting)"
                         aria-label="Archive Tag"
@@ -201,12 +215,12 @@ export const TagManager: React.FC = () => {
                     <>
                       <button
                         onClick={() => {
-                          if (isCloudUserHydrating) return;
+                          if (isCloudWriteBlocked) return;
                           void unarchiveTag(tag.id).catch((err) =>
                             console.warn('Failed to restore tag:', err)
                           );
                         }}
-                        disabled={isCloudUserHydrating}
+                        disabled={isCloudWriteBlocked}
                         className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Restore Tag"
                         aria-label="Restore Tag"
@@ -216,10 +230,10 @@ export const TagManager: React.FC = () => {
 
                       <button
                         onClick={() => {
-                          if (isCloudUserHydrating) return;
+                          if (isCloudWriteBlocked) return;
                           setDeleteConfirmId(tag.id);
                         }}
-                        disabled={isCloudUserHydrating}
+                        disabled={isCloudWriteBlocked}
                         className="w-11 h-11 md:w-9 md:h-9 flex items-center justify-center rounded-xl text-md-on-surface-variant hover:text-md-error hover:bg-md-error/10 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                         title="Delete Tag Permanently"
                         aria-label="Delete Tag Permanently"
@@ -255,9 +269,10 @@ export const TagManager: React.FC = () => {
           <Button
             variant="filled"
             size="sm"
+            disabled={isCloudWriteBlocked}
             className="bg-md-error text-white hover:bg-red-700"
             onClick={async () => {
-              if (!deleteConfirmId) return;
+              if (!deleteConfirmId || isCloudWriteBlocked) return;
               try {
                 await deleteTag(deleteConfirmId);
               } catch (err) {

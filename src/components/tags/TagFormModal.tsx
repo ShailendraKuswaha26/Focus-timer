@@ -4,6 +4,7 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Tag } from '../../types/tag';
 import { useData } from '../../context/DataContext';
+import { useAuthProfile } from '../../context/AuthProfileContext';
 import { sanitizeHexColor } from '../../utils/colors';
 
 // Curated pastel Material Design 3 palette
@@ -34,6 +35,7 @@ export const TagFormModal: React.FC<TagFormModalProps> = ({
   onTagSaved,
 }) => {
   const { createTag, updateTag } = useData();
+  const { isCloudWriteBlocked } = useAuthProfile();
   const [name, setName] = useState('');
   const [color, setColor] = useState(PASTEL_PALETTE[0]);
   const [error, setError] = useState('');
@@ -51,6 +53,7 @@ export const TagFormModal: React.FC<TagFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCloudWriteBlocked) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setError('Tag name is required');
@@ -132,7 +135,7 @@ export const TagFormModal: React.FC<TagFormModalProps> = ({
           <Button type="button" variant="text" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="filled">
+          <Button type="submit" variant="filled" disabled={isCloudWriteBlocked}>
             {tagToEdit ? 'Save Changes' : 'Create Tag'}
           </Button>
         </div>

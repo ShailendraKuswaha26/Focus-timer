@@ -132,6 +132,55 @@ export async function clearAccountLocalCaches(): Promise<{
   return { cleanProfile, cleanSettings };
 }
 
+export function computeLazySyncLoadFlags(params: {
+  isAuthenticated: boolean;
+  localOwner: string | null;
+  currentView: string;
+  hasRequestedSessions: boolean;
+  hasRequestedCoffee: boolean;
+}): {
+  needsMigrationHistory: boolean;
+  loadSessions: boolean;
+  loadCoffee: boolean;
+} {
+  const needsMigrationHistory =
+    params.isAuthenticated &&
+    (params.localOwner === null || params.localOwner === 'guest');
+
+  const loadSessions =
+    params.hasRequestedSessions ||
+    needsMigrationHistory ||
+    params.currentView === 'stats' ||
+    params.currentView === 'tags' ||
+    params.currentView === 'profile';
+
+  const loadCoffee =
+    params.hasRequestedCoffee ||
+    needsMigrationHistory ||
+    params.currentView === 'coffee' ||
+    params.currentView === 'stats' ||
+    params.currentView === 'profile';
+
+  return {
+    needsMigrationHistory,
+    loadSessions,
+    loadCoffee,
+  };
+}
+
+export function computeCloudWriteBlocked(params: {
+  isCloudUserHydrating: boolean;
+  isExpectingCloudSession: boolean;
+  isAuthenticated: boolean;
+  hasCloudUserResolved: boolean;
+}): boolean {
+  return (
+    params.isCloudUserHydrating ||
+    (params.isExpectingCloudSession &&
+      (!params.isAuthenticated || !params.hasCloudUserResolved))
+  );
+}
+
 export interface AuthProfileContextValue {
   auth: AuthState;
   isAuthenticated: boolean;
@@ -139,6 +188,7 @@ export interface AuthProfileContextValue {
   isLoggingOut: boolean;
   isExpectingCloudSession: boolean;
   isCloudUserHydrating: boolean;
+  isCloudWriteBlocked: boolean;
   cloudSnapshot: CloudSnapshotV1 | null;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
@@ -202,22 +252,17 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [isAuthenticated, isConvexAuthLoading]);
 
   const localOwnerForSync = isAuthenticated ? getLocalDataOwner() : null;
-  const needsMigrationHistory =
-    isAuthenticated && (localOwnerForSync === null || localOwnerForSync === 'guest');
+  const { loadSessions, loadCoffee } = computeLazySyncLoadFlags({
+    isAuthenticated,
+    localOwner: localOwnerForSync,
+    currentView,
+    hasRequestedSessions,
+    hasRequestedCoffee,
+  });
 
   const convexSync = useConvexSync(isAuthenticated, {
-    loadSessions:
-      hasRequestedSessions ||
-      needsMigrationHistory ||
-      currentView === 'stats' ||
-      currentView === 'tags' ||
-      currentView === 'profile',
-    loadCoffee:
-      hasRequestedCoffee ||
-      needsMigrationHistory ||
-      currentView === 'coffee' ||
-      currentView === 'stats' ||
-      currentView === 'profile',
+    loadSessions,
+    loadCoffee,
   });
   const {
     isConvexConfigured,
@@ -247,11 +292,15 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const hasCloudUserResolved = Boolean(convexUser);
   const isCloudUserHydrating =
     isExpectingCloudSession && !hasCloudUserResolved && !hydrationTimedOut;
+  const isCloudWriteBlocked = computeCloudWriteBlocked({
+    isCloudUserHydrating,
+    isExpectingCloudSession,
+    isAuthenticated,
+    hasCloudUserResolved,
+  });
 
-  const isCloudUserHydratingRef = useRef<boolean>(isCloudUserHydrating);
-  isCloudUserHydratingRef.current = isCloudUserHydrating;
-  const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
-  isExpectingCloudSessionRef.current = isExpectingCloudSession;
+  const isCloudWriteBlockedRef = useRef<boolean>(isCloudWriteBlocked);
+  isCloudWriteBlockedRef.current = isCloudWriteBlocked;
   const hydrationDeadlineMsRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -585,7 +634,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const updateProfile = useCallback(
     async (newProfile: Partial<UserProfile>): Promise<void> => {
-      if (isCloudUserHydratingRef.current || (isExpectingCloudSessionRef.current && !isAuthenticated)) {
+      if (isCloudWriteBlockedRef.current) {
         return;
       }
 
@@ -614,7 +663,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const resetProfileToDefaults = useCallback(async (): Promise<UserProfile> => {
-    if (isCloudUserHydratingRef.current || (isExpectingCloudSessionRef.current && !isAuthenticated)) {
+    if (isCloudWriteBlockedRef.current) {
       return profileRef.current;
     }
 
@@ -634,7 +683,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const updateSettings = useCallback(
     async (newValues: Partial<UserSettings>): Promise<void> => {
-      if (isCloudUserHydratingRef.current || (isExpectingCloudSessionRef.current && !isAuthenticated)) {
+      if (isCloudWriteBlockedRef.current) {
         return;
       }
 
@@ -679,7 +728,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const resetSettingsToDefaults = useCallback(async (): Promise<UserSettings> => {
-    if (isCloudUserHydratingRef.current || (isExpectingCloudSessionRef.current && !isAuthenticated)) {
+    if (isCloudWriteBlockedRef.current) {
       return settingsRef.current;
     }
 
@@ -731,6 +780,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       isLoggingOut,
       isExpectingCloudSession,
       isCloudUserHydrating,
+      isCloudWriteBlocked,
       cloudSnapshot: cachedSnapshot,
       loginWithGoogle,
       logout,
@@ -754,6 +804,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       isLoggingOut,
       isExpectingCloudSession,
       isCloudUserHydrating,
+      isCloudWriteBlocked,
       cachedSnapshot,
       loginWithGoogle,
       logout,

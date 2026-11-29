@@ -28,6 +28,7 @@ interface UseBackupAndMigrationParams {
   isAuthenticated: boolean;
   isExpectingCloudSession?: boolean;
   isCloudUserHydrating?: boolean;
+  isCloudWriteBlocked?: boolean;
   profile: ReturnType<typeof useAuthProfile>['profile'];
   settings: ReturnType<typeof useAuthProfile>['settings'];
   resetProfileToDefaults: ReturnType<typeof useAuthProfile>['resetProfileToDefaults'];
@@ -47,6 +48,7 @@ export function useBackupAndMigration({
   isAuthenticated,
   isExpectingCloudSession = false,
   isCloudUserHydrating = false,
+  isCloudWriteBlocked = false,
   profile,
   settings,
   resetProfileToDefaults,
@@ -65,8 +67,8 @@ export function useBackupAndMigration({
   const isCloudMode = isConvexConfigured && isAuthenticated;
   const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
   isExpectingCloudSessionRef.current = isExpectingCloudSession;
-  const isCloudUserHydratingRef = useRef<boolean>(isCloudUserHydrating);
-  isCloudUserHydratingRef.current = isCloudUserHydrating;
+  const isCloudWriteBlockedRef = useRef<boolean>(isCloudWriteBlocked || isCloudUserHydrating);
+  isCloudWriteBlockedRef.current = isCloudWriteBlocked || isCloudUserHydrating;
 
   const exportBackup = useCallback((): BackupData => {
     const sortedSessions = [...sessions].sort(
@@ -89,7 +91,7 @@ export function useBackupAndMigration({
   const resetAllData = useCallback(
     async (scope: 'sessions-only' | 'factory-reset'): Promise<void> => {
       if (
-        isCloudUserHydratingRef.current ||
+        isCloudWriteBlockedRef.current ||
         (!isCloudMode && isExpectingCloudSessionRef.current)
       ) {
         throw new Error('Cloud session is still syncing. Please try again in a moment.');

@@ -42,7 +42,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isAuthenticated,
     isLoggingOut,
     isExpectingCloudSession,
-    isCloudUserHydrating,
+    isCloudWriteBlocked,
     cloudSnapshot,
     profile,
     settings,
@@ -114,7 +114,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const { exportBackup, resetAllData } = useBackupAndMigration({
     isAuthenticated,
     isExpectingCloudSession,
-    isCloudUserHydrating,
+    isCloudWriteBlocked,
     profile,
     settings,
     resetProfileToDefaults,

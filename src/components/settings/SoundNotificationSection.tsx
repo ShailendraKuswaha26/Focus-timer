@@ -17,6 +17,7 @@ interface SoundNotificationSectionProps {
   sound: SoundService;
   notifications: NotificationService;
   onSaved: () => void;
+  disabled?: boolean;
   pushStatus?: PushSubscriptionStatus;
   isPushAuthenticated?: boolean;
   onSyncPush?: () => Promise<{ ok: boolean; status: PushSubscriptionStatus; reason?: string }>;
@@ -30,6 +31,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
   sound,
   notifications,
   onSaved,
+  disabled = false,
   pushStatus = 'unsubscribed',
   isPushAuthenticated = false,
   onSyncPush,
@@ -76,11 +78,13 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
   };
 
   const handleTestSound = () => {
+    if (disabled) return;
     sound.prepareForPlayback();
     sound.playChime(settings.soundVolume ?? 0.8);
   };
 
   const handleToggleNotifications = async (enable: boolean) => {
+    if (disabled) return;
     if (!enable) {
       await updateSettings({ notificationsEnabled: false });
       setPermissionState(notifications.getPermissionState());
@@ -155,6 +159,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
   };
 
   const handleTestNotification = async () => {
+    if (disabled) return;
     const currentPerm = notifications.getPermissionState();
     if (currentPerm === 'unsupported') {
       showNotifFeedback('On iPhone/iPad, use Share → Add to Home Screen to enable push notifications.');
@@ -194,7 +199,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
   };
 
   const handleDelayedPushTest = async () => {
-    if (!onScheduleTestPush || isSchedulingTestPush) return;
+    if (disabled || !onScheduleTestPush || isSchedulingTestPush) return;
     setIsSchedulingTestPush(true);
     try {
       if (onSyncPush) {
@@ -317,13 +322,16 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={handleTestSound}
+              disabled={disabled}
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-md-surface-container hover:bg-md-surface-container-high text-xs font-semibold text-md-primary transition-colors shrink-0 flex items-center justify-center"
             >
               Test Chime
             </button>
             <Switch
               checked={settings.soundEnabled}
+              disabled={disabled}
               onChange={(val) => {
+                if (disabled) return;
                 if (val) {
                   sound.prepareForPlayback();
                 }
@@ -350,6 +358,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
               step="0.05"
               value={settings.soundVolume ?? 0.8}
               onChange={(e) => {
+                if (disabled) return;
                 const val = parseFloat(e.target.value);
                 sound.prepareForPlayback();
                 updateSettings({ soundVolume: Math.round(val * 100) / 100 });
@@ -382,7 +391,7 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
               onScheduleTestPush && (
                 <button
                   onClick={handleDelayedPushTest}
-                  disabled={isSchedulingTestPush}
+                  disabled={disabled || isSchedulingTestPush}
                   className="min-h-[44px] px-3.5 py-2 rounded-xl bg-md-surface-container hover:bg-md-surface-container-high text-xs font-semibold text-md-secondary transition-colors shrink-0 flex items-center justify-center disabled:opacity-60"
                   title="Send a server Web Push after 5 seconds so you can lock your phone to verify lock-screen and watch alerts"
                 >
@@ -391,12 +400,14 @@ export const SoundNotificationSection: React.FC<SoundNotificationSectionProps> =
               )}
             <button
               onClick={handleTestNotification}
+              disabled={disabled}
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-md-surface-container hover:bg-md-surface-container-high text-xs font-semibold text-md-primary transition-colors shrink-0 flex items-center justify-center"
             >
               Test Alert
             </button>
             <Switch
               checked={Boolean(settings.notificationsEnabled)}
+              disabled={disabled}
               onChange={handleToggleNotifications}
             />
           </div>

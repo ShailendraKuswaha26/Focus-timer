@@ -7,10 +7,10 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
-  const { settings, updateSettings, sound, isCloudUserHydrating } = useAuthProfile();
+  const { settings, updateSettings, sound, isCloudWriteBlocked } = useAuthProfile();
 
   const toggleSound = () => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     const nextEnabled = !settings.soundEnabled;
     if (nextEnabled) {
       sound.prepareForPlayback();
@@ -35,7 +35,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
       <div className="flex items-center gap-2">
         <button
           type="button"
-          disabled={isCloudUserHydrating}
+          disabled={isCloudWriteBlocked}
           onClick={toggleSound}
           className="w-11 h-11 lg:w-10 lg:h-10 rounded-full flex items-center justify-center bg-md-surface-container hover:bg-md-surface-container-high text-md-on-surface-variant hover:text-md-on-surface transition-all shadow-xs active:scale-95 disabled:opacity-50 disabled:pointer-events-none"
           title={settings.soundEnabled ? 'Mute sounds & alerts' : 'Enable sounds & alerts'}

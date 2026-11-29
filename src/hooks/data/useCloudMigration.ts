@@ -192,6 +192,87 @@ interface UseCloudMigrationParams {
   setActiveTagId?: (id: string | null) => void;
 }
 
+export interface SyncGateAuthState {
+  isMounted: boolean;
+  isAuthenticated: boolean;
+  isConvexConfigured: boolean;
+  currentConvexUserId: string | null;
+  authEpoch: number;
+}
+
+export function canCommitSyncGate(
+  state: SyncGateAuthState,
+  targetUserId: string,
+  expectedAuthEpoch: number
+): boolean {
+  return (
+    state.isMounted &&
+    state.isAuthenticated &&
+    state.isConvexConfigured &&
+    state.currentConvexUserId === targetUserId &&
+    state.authEpoch === expectedAuthEpoch
+  );
+}
+
+export interface SyncGateExecutionResult {
+  committed: boolean;
+  shouldRetry: boolean;
+  error?: unknown;
+}
+
+export async function executeSyncGateAttempt(params: {
+  userId: string;
+  authEpoch: number;
+  attemptToken: number;
+  activeAttemptTokenRef: { current: number | null };
+  reconcilingUserIdRef: { current: string | null };
+  completedUserIdRef: { current: string | null };
+  getAuthState: () => SyncGateAuthState;
+  runWork: () => Promise<void>;
+  onCommitted: (userId: string) => void;
+}): Promise<SyncGateExecutionResult> {
+  const {
+    userId,
+    authEpoch,
+    attemptToken,
+    activeAttemptTokenRef,
+    reconcilingUserIdRef,
+    completedUserIdRef,
+    getAuthState,
+    runWork,
+    onCommitted,
+  } = params;
+
+  const isAttemptCurrent = () =>
+    activeAttemptTokenRef.current === attemptToken &&
+    canCommitSyncGate(getAuthState(), userId, authEpoch);
+
+  activeAttemptTokenRef.current = attemptToken;
+  reconcilingUserIdRef.current = userId;
+  try {
+    await runWork();
+    if (isAttemptCurrent()) {
+      completedUserIdRef.current = userId;
+      onCommitted(userId);
+      return { committed: true, shouldRetry: false };
+    }
+    return { committed: false, shouldRetry: false };
+  } catch (error) {
+    return {
+      committed: false,
+      shouldRetry: isAttemptCurrent(),
+      error,
+    };
+  } finally {
+    if (activeAttemptTokenRef.current === attemptToken) {
+      activeAttemptTokenRef.current = null;
+      if (reconcilingUserIdRef.current === userId) {
+        reconcilingUserIdRef.current = null;
+      }
+    }
+  }
+}
+
 export function useCloudMigration({
   isAuthenticated,
   convexSync,
@@ -207,11 +288,59 @@ export function useCloudMigration({
   } = convexSync;
 
   const convexUserId = convexUser?.id ?? null;
+  const hasConvexSessions = Array.isArray(convexSessions);
+  const hasConvexCoffee = Array.isArray(convexCoffee);
 
   const [syncedUserId, setSyncedUserId] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState<number>(0);
   const retryCountRef = useRef<number>(0);
   const isReconcilingUserIdRef = useRef<string | null>(null);
+  const completedUserIdRef = useRef<string | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const authEpochRef = useRef<number>(0);
+  const attemptTokenCounterRef = useRef<number>(0);
+  const activeAttemptTokenRef = useRef<number | null>(null);
+  const lastSeenUserIdRef = useRef<string | null>(convexUserId);
+
+  const authStateRef = useRef<SyncGateAuthState>({
+    isMounted: true,
+    isAuthenticated,
+    isConvexConfigured,
+    currentConvexUserId: convexUserId,
+    authEpoch: authEpochRef.current,
+  });
+  authStateRef.current = {
+    isMounted: isMountedRef.current,
+    isAuthenticated,
+    isConvexConfigured,
+    currentConvexUserId: convexUserId,
+    authEpoch: authEpochRef.current,
+  };
+
+  const convexUserRef = useRef(convexUser);
+  convexUserRef.current = convexUser;
+  const convexSessionsRef = useRef(convexSessions);
+  convexSessionsRef.current = convexSessions;
+  const convexCoffeeRef = useRef(convexCoffee);
+  convexCoffeeRef.current = convexCoffee;
+  const convexMutationsRef = useRef(convexMutations);
+  convexMutationsRef.current = convexMutations;
+  const setActiveTagIdRef = useRef(setActiveTagId);
+  setActiveTagIdRef.current = setActiveTagId;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    authStateRef.current.isMounted = true;
+    return () => {
+      isMountedRef.current = false;
+      authStateRef.current.isMounted = false;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (
@@ -288,212 +417,270 @@ export function useCloudMigration({
     [convexMutations]
   );
 
+  const syncBackupToConvexChunkedRef = useRef(syncBackupToConvexChunked);
+  syncBackupToConvexChunkedRef.current = syncBackupToConvexChunked;
+
   useEffect(() => {
     if (!isAuthenticated || !isConvexConfigured) {
+      authEpochRef.current += 1;
+      authStateRef.current.authEpoch = authEpochRef.current;
+      activeAttemptTokenRef.current = null;
+      lastSeenUserIdRef.current = null;
       setSyncedUserId(null);
+      completedUserIdRef.current = null;
       retryCountRef.current = 0;
       isReconcilingUserIdRef.current = null;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       return;
     }
-    if (convexUserId && syncedUserId && syncedUserId !== convexUserId) {
-      setSyncedUserId(null);
+    if (lastSeenUserIdRef.current !== convexUserId) {
+      const previousUserId = lastSeenUserIdRef.current;
+      lastSeenUserIdRef.current = convexUserId;
       retryCountRef.current = 0;
-      isReconcilingUserIdRef.current = null;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      if (
+        previousUserId !== null ||
+        (syncedUserId !== null && syncedUserId !== convexUserId)
+      ) {
+        authEpochRef.current += 1;
+        authStateRef.current.authEpoch = authEpochRef.current;
+        activeAttemptTokenRef.current = null;
+        setSyncedUserId(null);
+        completedUserIdRef.current = null;
+        isReconcilingUserIdRef.current = null;
+      }
     }
   }, [isAuthenticated, isConvexConfigured, convexUserId, syncedUserId]);
 
   useEffect(() => {
+    const activeConvexUser = convexUserRef.current;
     if (
       !isAuthenticated ||
       !isConvexConfigured ||
       isConvexConnected === false ||
-      !convexUser
+      !convexUserId ||
+      !activeConvexUser
     ) {
       return;
     }
 
-    const userId = convexUser.id;
+    const userId = convexUserId;
     const owner = getLocalDataOwner();
     const needsGuestMigrationCheck = owner === null || owner === 'guest';
+    if (needsGuestMigrationCheck && (!hasConvexSessions || !hasConvexCoffee)) {
+      return;
+    }
+
     if (
-      needsGuestMigrationCheck &&
-      (!Array.isArray(convexSessions) || !Array.isArray(convexCoffee))
+      syncedUserId === userId ||
+      completedUserIdRef.current === userId ||
+      isReconcilingUserIdRef.current === userId
     ) {
       return;
     }
 
-    if (syncedUserId === userId || isReconcilingUserIdRef.current === userId) {
-      return;
-    }
-
-    isReconcilingUserIdRef.current = userId;
-    let cancelled = false;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const attemptAuthEpoch = authEpochRef.current;
+    const attemptToken = ++attemptTokenCounterRef.current;
+    const isAttemptStillValid = () =>
+      activeAttemptTokenRef.current === attemptToken &&
+      canCommitSyncGate(authStateRef.current, userId, attemptAuthEpoch);
 
     const runSyncGate = async () => {
-      try {
-        const owner = getLocalDataOwner();
-
-        if (owner === `user:${userId}`) {
-          if (!cancelled) {
-            retryCountRef.current = 0;
-            setSyncedUserId(userId);
-          }
-          return;
-        }
-
-        if (owner !== null && owner !== 'guest') {
-          if (!readCloudSnapshot(userId)) {
-            clearCloudSnapshot();
-          }
-          await clearLocalGuestRepositories();
-          setLocalDataOwner(`user:${userId}`);
-          if (!cancelled) {
-            retryCountRef.current = 0;
-            setSyncedUserId(userId);
-          }
-          return;
-        }
-
-        const [
-          localSessions,
-          localCoffee,
-          localTags,
-          localSettings,
-          localProfile,
-        ] = await Promise.all([
-          sessionRepository.getAll(),
-          coffeeRepository.getAll(),
-          tagRepository.getAll(),
-          settingsRepository.get(),
-          profileRepository.get(),
-        ]);
-
-        const tagsModifiedFromDefaults = !areTagsDefault(localTags);
-        const customSettings = extractCustomGuestSettings(localSettings);
-        const customProfile = extractCustomGuestProfile(localProfile);
-        const hasCustomSettings = Object.keys(customSettings).length > 0;
-        const hasCustomProfile = Object.keys(customProfile).length > 0;
-        const guestModifiedFlag = hasGuestDataBeenModified();
-
-        const hasGenuineGuestData =
-          localSessions.length > 0 ||
-          localCoffee.length > 0 ||
-          (guestModifiedFlag &&
-            (tagsModifiedFromDefaults || hasCustomSettings || hasCustomProfile));
-
-        if (!hasGenuineGuestData) {
-          await clearLocalGuestRepositories();
-          setLocalDataOwner(`user:${userId}`);
-          if (!cancelled) {
-            retryCountRef.current = 0;
-            setSyncedUserId(userId);
-          }
-          return;
-        }
-
-        const remoteTags = Array.isArray(convexUser.tags)
-          ? (convexUser.tags as Tag[])
-          : DEFAULT_TAGS;
-        const isBrandNewEmptyCloudAccount =
-          Array.isArray(convexSessions) &&
-          convexSessions.length === 0 &&
-          Array.isArray(convexCoffee) &&
-          convexCoffee.length === 0 &&
-          areTagsDefault(remoteTags);
-
-        const referencedTagIds = new Set<string>();
-        for (const s of localSessions) if (s.tagId) referencedTagIds.add(s.tagId);
-        for (const c of localCoffee) if (c.tagId) referencedTagIds.add(c.tagId);
-
-        const { tagsToMerge, localTagIdRemap, remoteTagIds } = computeGuestTagMergePlan({
-          localTags,
-          remoteTags,
-          referencedTagIds,
-          guestModifiedFlag,
-        });
-
-        const resolveTagRef = (rawTagId?: string | null): string | undefined => {
-          if (!rawTagId) return undefined;
-          const mapped = localTagIdRemap.get(rawTagId) ?? rawTagId;
-          return remoteTagIds.has(mapped) && TAG_ID_REGEX.test(mapped) ? mapped : undefined;
-        };
-
-        await syncBackupToConvexChunked(
-          tagsToMerge,
-          localSessions.map((s) => ({
-            id: s.id,
-            tagId: resolveTagRef(s.tagId),
-            sessionType: s.sessionType,
-            durationSeconds: s.durationSeconds,
-            completedAt: s.completedAt,
-            timerRunId: s.timerRunId || undefined,
-          })),
-          localCoffee.map((c) => ({
-            id: c.id,
-            date: c.date,
-            tagId: resolveTagRef(c.tagId),
-            createdAt: c.createdAt,
-          }))
-        );
-
-        if (isBrandNewEmptyCloudAccount) {
-          if (hasCustomSettings) {
-            await convexMutations.updateSettings(customSettings);
-          }
-          if (hasCustomProfile) {
-            await convexMutations.updateProfile(customProfile);
-          }
-        }
-
-        try {
-          const currentActiveId = localStorage.getItem('active_tag_id_v1');
-          if (currentActiveId && localTagIdRemap.has(currentActiveId) && setActiveTagId) {
-            setActiveTagId(localTagIdRemap.get(currentActiveId) ?? null);
-          }
-        } catch {
-          // Ignore storage errors
-        }
-
-        await clearLocalGuestRepositories();
-        setLocalDataOwner(`user:${userId}`);
-        if (!cancelled) {
+      const result = await executeSyncGateAttempt({
+        userId,
+        authEpoch: attemptAuthEpoch,
+        attemptToken,
+        activeAttemptTokenRef,
+        reconcilingUserIdRef: isReconcilingUserIdRef,
+        completedUserIdRef,
+        getAuthState: () => authStateRef.current,
+        onCommitted: (committedUserId) => {
           retryCountRef.current = 0;
-          setSyncedUserId(userId);
-        }
-      } catch (err) {
-        console.warn('Cloud auto-merge sync gate failed (will retry):', err);
-        if (isReconcilingUserIdRef.current === userId) {
-          isReconcilingUserIdRef.current = null;
-        }
-        if (!cancelled && retryCountRef.current < MAX_MIGRATION_RETRIES) {
+          setSyncedUserId(committedUserId);
+        },
+        runWork: async () => {
+          const currentOwner = getLocalDataOwner();
+
+          if (currentOwner === `user:${userId}`) {
+            return;
+          }
+
+          if (currentOwner !== null && currentOwner !== 'guest') {
+            if (!isAttemptStillValid()) {
+              return;
+            }
+            if (!readCloudSnapshot(userId)) {
+              clearCloudSnapshot();
+            }
+            await clearLocalGuestRepositories();
+            if (!isAttemptStillValid()) {
+              return;
+            }
+            setLocalDataOwner(`user:${userId}`);
+            return;
+          }
+
+          const [
+            localSessions,
+            localCoffee,
+            localTags,
+            localSettings,
+            localProfile,
+          ] = await Promise.all([
+            sessionRepository.getAll(),
+            coffeeRepository.getAll(),
+            tagRepository.getAll(),
+            settingsRepository.get(),
+            profileRepository.get(),
+          ]);
+
+          const tagsModifiedFromDefaults = !areTagsDefault(localTags);
+          const customSettings = extractCustomGuestSettings(localSettings);
+          const customProfile = extractCustomGuestProfile(localProfile);
+          const hasCustomSettings = Object.keys(customSettings).length > 0;
+          const hasCustomProfile = Object.keys(customProfile).length > 0;
+          const guestModifiedFlag = hasGuestDataBeenModified();
+
+          const hasGenuineGuestData =
+            localSessions.length > 0 ||
+            localCoffee.length > 0 ||
+            (guestModifiedFlag &&
+              (tagsModifiedFromDefaults || hasCustomSettings || hasCustomProfile));
+
+          if (!hasGenuineGuestData) {
+            if (!isAttemptStillValid()) {
+              return;
+            }
+            await clearLocalGuestRepositories();
+            if (!isAttemptStillValid()) {
+              return;
+            }
+            setLocalDataOwner(`user:${userId}`);
+            return;
+          }
+
+          const snapshotConvexUser = convexUserRef.current;
+          const snapshotConvexSessions = convexSessionsRef.current;
+          const snapshotConvexCoffee = convexCoffeeRef.current;
+
+          const remoteTags = Array.isArray(snapshotConvexUser?.tags)
+            ? (snapshotConvexUser.tags as Tag[])
+            : DEFAULT_TAGS;
+          const isBrandNewEmptyCloudAccount =
+            Array.isArray(snapshotConvexSessions) &&
+            snapshotConvexSessions.length === 0 &&
+            Array.isArray(snapshotConvexCoffee) &&
+            snapshotConvexCoffee.length === 0 &&
+            areTagsDefault(remoteTags);
+
+          const referencedTagIds = new Set<string>();
+          for (const s of localSessions) if (s.tagId) referencedTagIds.add(s.tagId);
+          for (const c of localCoffee) if (c.tagId) referencedTagIds.add(c.tagId);
+
+          const { tagsToMerge, localTagIdRemap, remoteTagIds } = computeGuestTagMergePlan({
+            localTags,
+            remoteTags,
+            referencedTagIds,
+            guestModifiedFlag,
+          });
+
+          const resolveTagRef = (rawTagId?: string | null): string | undefined => {
+            if (!rawTagId) return undefined;
+            const mapped = localTagIdRemap.get(rawTagId) ?? rawTagId;
+            return remoteTagIds.has(mapped) && TAG_ID_REGEX.test(mapped) ? mapped : undefined;
+          };
+
+          await syncBackupToConvexChunkedRef.current(
+            tagsToMerge,
+            localSessions.map((s) => ({
+              id: s.id,
+              tagId: resolveTagRef(s.tagId),
+              sessionType: s.sessionType,
+              durationSeconds: s.durationSeconds,
+              completedAt: s.completedAt,
+              timerRunId: s.timerRunId || undefined,
+            })),
+            localCoffee.map((c) => ({
+              id: c.id,
+              date: c.date,
+              tagId: resolveTagRef(c.tagId),
+              createdAt: c.createdAt,
+            }))
+          );
+
+          if (!isAttemptStillValid()) {
+            return;
+          }
+
+          if (isBrandNewEmptyCloudAccount) {
+            if (hasCustomSettings) {
+              await convexMutationsRef.current.updateSettings(customSettings);
+            }
+            if (hasCustomProfile) {
+              await convexMutationsRef.current.updateProfile(customProfile);
+            }
+          }
+
+          if (!isAttemptStillValid()) {
+            return;
+          }
+
+          try {
+            const currentActiveId = localStorage.getItem('active_tag_id_v1');
+            const applyActiveTagId = setActiveTagIdRef.current;
+            if (currentActiveId && localTagIdRemap.has(currentActiveId) && applyActiveTagId) {
+              applyActiveTagId(localTagIdRemap.get(currentActiveId) ?? null);
+            }
+          } catch {
+            // Ignore storage errors
+          }
+
+          if (!isAttemptStillValid()) {
+            return;
+          }
+
+          await clearLocalGuestRepositories();
+          if (!isAttemptStillValid()) {
+            return;
+          }
+          setLocalDataOwner(`user:${userId}`);
+        },
+      });
+
+      if (result.error) {
+        console.warn('Cloud auto-merge sync gate failed (will retry):', result.error);
+        if (result.shouldRetry && retryCountRef.current < MAX_MIGRATION_RETRIES) {
           retryCountRef.current += 1;
           const delayMs = Math.min(15_000, 3000 * retryCountRef.current);
-          retryTimer = setTimeout(() => {
-            if (!cancelled) setRetryTick((t) => t + 1);
+          if (retryTimerRef.current) {
+            clearTimeout(retryTimerRef.current);
+          }
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            if (canCommitSyncGate(authStateRef.current, userId, attemptAuthEpoch)) {
+              setRetryTick((t) => t + 1);
+            }
           }, delayMs);
         }
       }
     };
 
     void runSyncGate();
-
-    return () => {
-      cancelled = true;
-      if (retryTimer) clearTimeout(retryTimer);
-    };
   }, [
     isAuthenticated,
     isConvexConfigured,
     isConvexConnected,
-    convexUser,
-    convexSessions,
-    convexCoffee,
+    convexUserId,
+    hasConvexSessions,
+    hasConvexCoffee,
     syncedUserId,
     retryTick,
-    convexMutations,
-    syncBackupToConvexChunked,
-    setActiveTagId,
   ]);
 
   const isSyncGateActive =

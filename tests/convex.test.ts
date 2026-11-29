@@ -36,6 +36,90 @@ describe("Convex Backend Integration Tests (convex-test)", () => {
     expect(updatedUserState?.lastSessionCompletedAt).toBe("2026-03-10T11:30:00.000Z");
   });
 
+  it("maintains accurate lastSessionCompletedAt across out-of-order writes, backup imports, clear, and multiple users", async () => {
+    const t = createConvexTest();
+    const { asUser: asUserA } = await createAuthenticatedTestUser(t, {
+      email: "alice@example.com",
+      sub: "google-sub-alice",
+      name: "Alice",
+    });
+    const { asUser: asUserB } = await createAuthenticatedTestUser(t, {
+      email: "bob@example.com",
+      sub: "google-sub-bob",
+      name: "Bob",
+    });
+
+    // Record newer session first, then older session out of order
+    await asUserA.mutation(api.sessions.record, {
+      tagId: "tag-study",
+      sessionType: "WORK",
+      durationSeconds: 1500,
+      completedAt: "2026-03-12T15:00:00.000Z",
+    });
+    await asUserA.mutation(api.sessions.record, {
+      tagId: "tag-study",
+      sessionType: "WORK",
+      durationSeconds: 1500,
+      completedAt: "2026-03-10T08:00:00.000Z",
+    });
+
+    let stateA = await asUserA.query(api.users.current, {});
+    let stateB = await asUserB.query(api.users.current, {});
+    expect(stateA?.lastSessionCompletedAt).toBe("2026-03-12T15:00:00.000Z");
+    expect(stateB?.lastSessionCompletedAt).toBeNull();
+
+    // Out-of-order importBackup: older session must not overwrite newer timestamp
+    await asUserA.mutation(api.migrations.importBackup, {
+      mode: "merge",
+      tags: [],
+      sessions: [
+        {
+          sessionType: "WORK",
+          durationSeconds: 1200,
+          completedAt: "2026-03-09T07:00:00.000Z",
+        },
+      ],
+      coffeeCups: [],
+    });
+    stateA = await asUserA.query(api.users.current, {});
+    expect(stateA?.lastSessionCompletedAt).toBe("2026-03-12T15:00:00.000Z");
+
+    // Importing a newer session advances lastSessionCompletedAt
+    await asUserA.mutation(api.migrations.importBackup, {
+      mode: "merge",
+      tags: [],
+      sessions: [
+        {
+          sessionType: "WORK",
+          durationSeconds: 1800,
+          completedAt: "2026-03-14T18:45:00.000Z",
+        },
+      ],
+      coffeeCups: [],
+    });
+    stateA = await asUserA.query(api.users.current, {});
+    expect(stateA?.lastSessionCompletedAt).toBe("2026-03-14T18:45:00.000Z");
+
+    // User B records a session — must be isolated from User A
+    await asUserB.mutation(api.sessions.record, {
+      tagId: "tag-study",
+      sessionType: "WORK",
+      durationSeconds: 1500,
+      completedAt: "2026-03-20T10:00:00.000Z",
+    });
+    stateA = await asUserA.query(api.users.current, {});
+    stateB = await asUserB.query(api.users.current, {});
+    expect(stateA?.lastSessionCompletedAt).toBe("2026-03-14T18:45:00.000Z");
+    expect(stateB?.lastSessionCompletedAt).toBe("2026-03-20T10:00:00.000Z");
+
+    // Clearing User A's sessions resets User A to null without affecting User B
+    await asUserA.mutation(api.sessions.clear, {});
+    stateA = await asUserA.query(api.users.current, {});
+    stateB = await asUserB.query(api.users.current, {});
+    expect(stateA?.lastSessionCompletedAt).toBeNull();
+    expect(stateB?.lastSessionCompletedAt).toBe("2026-03-20T10:00:00.000Z");
+  });
+
   it("deduplicates sessions within ±45s of same sessionType and durationSeconds", async () => {
     const t = createConvexTest();
     const { asUser } = await createAuthenticatedTestUser(t);

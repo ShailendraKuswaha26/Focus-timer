@@ -46,7 +46,7 @@ export const SettingsView: React.FC = () => {
     pushStatus,
     syncPushSubscription,
     isAuthenticated,
-    isCloudUserHydrating,
+    isCloudWriteBlocked,
     convexSync,
   } = useAuthProfile();
   const [savedToast, setSavedToast] = useState(false);
@@ -127,7 +127,7 @@ export const SettingsView: React.FC = () => {
   }, [profile.dailyGoalMinutes, focusedField]);
 
   const showSaved = () => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     setSavedToast(true);
     if (savedToastTimeoutRef.current !== null) {
       clearTimeout(savedToastTimeoutRef.current);
@@ -139,14 +139,14 @@ export const SettingsView: React.FC = () => {
   };
 
   const safeUpdateSettings = (updates: Parameters<typeof updateSettings>[0]): Promise<void> => {
-    if (isCloudUserHydrating) return Promise.resolve();
+    if (isCloudWriteBlocked) return Promise.resolve();
     return updateSettings(updates).catch((err) => {
       console.warn('[SettingsView] Failed to save settings:', err);
     });
   };
 
   const safeUpdateProfile = (updates: Parameters<typeof updateProfile>[0]) => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     void updateProfile(updates).catch((err) => {
       console.warn('[SettingsView] Failed to save profile:', err);
     });
@@ -158,7 +158,7 @@ export const SettingsView: React.FC = () => {
     setter: React.Dispatch<React.SetStateAction<string>>,
     maxVal: number
   ) => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     const cleaned = sanitizeDecimalInput(raw);
     setter(cleaned);
 
@@ -179,7 +179,7 @@ export const SettingsView: React.FC = () => {
     maxVal: number,
     fallbackVal: number
   ) => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     const parsed = parseFloat(currentRaw);
     const validNum =
       Number.isNaN(parsed) || parsed <= 0
@@ -193,7 +193,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleIntervalInputChange = (raw: string) => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     const cleaned = raw.replace(/[^0-9]/g, '');
     setIntervalInput(cleaned);
 
@@ -208,7 +208,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleIntervalInputBlur = () => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     const parsed = parseInt(intervalInput, 10);
     const validNum = Number.isNaN(parsed) || parsed < 1 ? settings.longBreakInterval || 4 : Math.min(20, parsed);
     setIntervalInput(String(validNum));
@@ -219,7 +219,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleDailyGoalInputChange = (raw: string) => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     const cleaned = raw.replace(/[^0-9]/g, '');
     setDailyGoalInput(cleaned);
 
@@ -234,7 +234,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleDailyGoalInputBlur = () => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     const parsed = parseInt(dailyGoalInput, 10);
     const validNum = Number.isNaN(parsed) || parsed < 1 ? profile.dailyGoalMinutes || 120 : Math.min(1440, parsed);
     setDailyGoalInput(String(validNum));
@@ -245,7 +245,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleResetDefaults = () => {
-    if (isCloudUserHydrating) return;
+    if (isCloudWriteBlocked) return;
     setWorkInput(String(DEFAULT_SETTINGS.workDurationMinutes));
     setShortBreakInput(String(DEFAULT_SETTINGS.shortBreakDurationMinutes));
     setLongBreakInput(String(DEFAULT_SETTINGS.longBreakDurationMinutes));
@@ -277,10 +277,10 @@ export const SettingsView: React.FC = () => {
       </div>
 
       <fieldset
-        disabled={isCloudUserHydrating}
-        aria-busy={isCloudUserHydrating}
+        disabled={isCloudWriteBlocked}
+        aria-busy={isCloudWriteBlocked}
         className={`flex flex-col gap-6 border-0 p-0 m-0 min-w-0 transition-opacity ${
-          isCloudUserHydrating ? 'opacity-60 pointer-events-none' : ''
+          isCloudWriteBlocked ? 'opacity-60 pointer-events-none' : ''
         }`}
       >
         <TimerDurationSection
@@ -308,6 +308,7 @@ export const SettingsView: React.FC = () => {
           settings={settings}
           updateSettings={safeUpdateSettings}
           onSaved={showSaved}
+          disabled={isCloudWriteBlocked}
         />
 
         <SoundNotificationSection
@@ -316,17 +317,32 @@ export const SettingsView: React.FC = () => {
           sound={sound}
           notifications={notifications}
           onSaved={showSaved}
+          disabled={isCloudWriteBlocked}
           pushStatus={pushStatus}
           isPushAuthenticated={convexSync.isConvexConfigured && isAuthenticated}
-          onSyncPush={syncPushSubscription}
-          onUnsubscribePush={() =>
-            notifications.unsubscribePush(
-              convexSync.isConvexConfigured && isAuthenticated
-                ? () => convexSync.mutations.unregisterPushSubscription({ deviceId: DEVICE_ID })
-                : undefined
-            )
+          onSyncPush={() =>
+            isCloudWriteBlocked
+              ? Promise.resolve({
+                  ok: false,
+                  status: pushStatus,
+                  reason: 'Syncing cloud session',
+                })
+              : syncPushSubscription()
           }
-          onScheduleTestPush={() => convexSync.mutations.scheduleTestPush({ delayMs: 5000 })}
+          onUnsubscribePush={() =>
+            isCloudWriteBlocked
+              ? Promise.resolve()
+              : notifications.unsubscribePush(
+                  convexSync.isConvexConfigured && isAuthenticated
+                    ? () => convexSync.mutations.unregisterPushSubscription({ deviceId: DEVICE_ID })
+                    : undefined
+                )
+          }
+          onScheduleTestPush={() =>
+            isCloudWriteBlocked
+              ? Promise.resolve({ scheduled: false, reason: 'hydrating' })
+              : convexSync.mutations.scheduleTestPush({ delayMs: 5000 })
+          }
         />
       </fieldset>
     </div>

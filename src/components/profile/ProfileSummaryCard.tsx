@@ -25,6 +25,10 @@ interface ProfileSummaryCardProps {
   isAuthenticated: boolean;
   hasCachedCloudProfile?: boolean;
   isHydrating?: boolean;
+  isProfileSkeleton?: boolean;
+  isTagsSkeleton?: boolean;
+  isSessionsLoading?: boolean;
+  isOfflineUnavailable?: boolean;
   userEmail?: string;
 }
 
@@ -36,6 +40,10 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
   isAuthenticated,
   hasCachedCloudProfile = false,
   isHydrating = false,
+  isProfileSkeleton = false,
+  isTagsSkeleton = false,
+  isSessionsLoading = false,
+  isOfflineUnavailable = false,
   userEmail,
 }) => {
   const displayName = profile.displayName || 'Focus Practitioner';
@@ -146,7 +154,16 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
           {/* Avatar Icon */}
           <div className="relative group">
             <div className="w-20 h-20 rounded-3xl bg-md-primary/10 border-2 border-md-primary/30 flex items-center justify-center text-3xl shadow-xs select-none overflow-hidden">
-              {profile.avatarEmoji ? (
+              {isProfileSkeleton ? (
+                isOfflineUnavailable ? (
+                  <User className="w-10 h-10 text-md-outline" aria-hidden="true" />
+                ) : (
+                  <div
+                    className="w-full h-full bg-md-surface-container-highest animate-pulse"
+                    aria-hidden="true"
+                  />
+                )
+              ) : profile.avatarEmoji ? (
                 profile.avatarEmoji
               ) : (isAuthenticated || hasCachedCloudProfile) && profile.avatarUrl && profile.avatarUrl.startsWith('https://') ? (
                 <img
@@ -170,20 +187,46 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
             </button>
           </div>
 
-          <div className="flex-1">
+          <div className="flex-1 w-full">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xl font-bold text-md-on-surface">
-                  {displayName}
-                </h3>
-                {(isAuthenticated || hasCachedCloudProfile) && userEmail ? (
-                  <span className="inline-flex items-center gap-1 text-xs text-md-on-surface-variant font-mono mt-0.5">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600" /> {userEmail}
-                  </span>
+              <div className="flex flex-col items-center sm:items-start">
+                {isProfileSkeleton ? (
+                  isOfflineUnavailable ? (
+                    <>
+                      <h3 className="text-xl font-bold text-md-on-surface" aria-label="Profile name unavailable offline">
+                        —
+                      </h3>
+                      <span className="text-xs text-md-on-surface-variant mt-0.5">
+                        Offline — reconnect to load profile
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <div
+                        className="h-6 w-40 rounded-full bg-md-surface-container-highest animate-pulse"
+                        aria-label="Loading profile name"
+                      />
+                      <div
+                        className="h-4 w-32 rounded-full bg-md-surface-container-highest animate-pulse mt-1.5"
+                        aria-hidden="true"
+                      />
+                    </>
+                  )
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-md-primary mt-0.5">
-                    <Sparkles className="w-3 h-3" /> Focus Account
-                  </span>
+                  <>
+                    <h3 className="text-xl font-bold text-md-on-surface">
+                      {displayName}
+                    </h3>
+                    {(isAuthenticated || hasCachedCloudProfile) && userEmail ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-md-on-surface-variant font-mono mt-0.5">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" /> {userEmail}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-md-primary mt-0.5">
+                        <Sparkles className="w-3 h-3" /> Focus Account
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -201,9 +244,25 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
                   Today's Focus Target
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="text-md-on-surface-variant font-mono">
-                    {todayFocusMinutes}m / {dailyGoalMinutes}m ({goalProgressPercent}%)
-                  </span>
+                  {isSessionsLoading || isProfileSkeleton ? (
+                    isOfflineUnavailable ? (
+                      <span
+                        className="text-md-on-surface-variant font-mono"
+                        aria-label="Focus progress unavailable offline"
+                      >
+                        —
+                      </span>
+                    ) : (
+                      <span
+                        className="inline-block h-4 w-24 rounded-full bg-md-surface-container-highest animate-pulse"
+                        aria-label="Syncing focus progress"
+                      />
+                    )
+                  ) : (
+                    <span className="text-md-on-surface-variant font-mono">
+                      {todayFocusMinutes}m / {dailyGoalMinutes}m ({goalProgressPercent}%)
+                    </span>
+                  )}
                   <button
                     onClick={openEditModal}
                     disabled={isHydrating}
@@ -215,13 +274,21 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
               </div>
 
               <div className="w-full h-2.5 rounded-full bg-md-surface-variant overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-md-primary transition-all duration-500 ease-out"
-                  style={{ width: `${goalProgressPercent}%` }}
-                />
+                {isSessionsLoading || isProfileSkeleton ? (
+                  isOfflineUnavailable ? (
+                    <div className="h-full w-0 rounded-full bg-md-surface-container-highest" />
+                  ) : (
+                    <div className="h-full w-1/3 rounded-full bg-md-surface-container-highest animate-pulse" />
+                  )
+                ) : (
+                  <div
+                    className="h-full rounded-full bg-md-primary transition-all duration-500 ease-out"
+                    style={{ width: `${goalProgressPercent}%` }}
+                  />
+                )}
               </div>
 
-              {goalProgressPercent >= 100 && (
+              {!isSessionsLoading && !isProfileSkeleton && goalProgressPercent >= 100 && (
                 <div className="mt-2 text-xs font-bold text-emerald-600 flex items-center gap-1">
                   🎉 Daily target completed! Great work today.
                 </div>
@@ -232,19 +299,52 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
             <div className="grid grid-cols-3 gap-2 text-center mt-3 pt-2 border-t border-md-outline-variant/15 text-xs text-md-on-surface-variant">
               <div>
                 <span className="block font-bold text-sm text-md-on-surface">
-                  {formatDurationHoursMins(totalFocusSeconds)}
+                  {isSessionsLoading ? (
+                    isOfflineUnavailable ? (
+                      <span aria-label="Focus time unavailable offline">—</span>
+                    ) : (
+                      <span
+                        className="inline-block h-4 w-12 rounded-full bg-md-surface-container-highest animate-pulse align-middle"
+                        aria-label="Syncing focus time"
+                      />
+                    )
+                  ) : (
+                    formatDurationHoursMins(totalFocusSeconds)
+                  )}
                 </span>
                 Total Focus Time
               </div>
               <div>
                 <span className="block font-bold text-sm text-md-on-surface">
-                  {workSessions.length}
+                  {isSessionsLoading ? (
+                    isOfflineUnavailable ? (
+                      <span aria-label="Pomodoros unavailable offline">—</span>
+                    ) : (
+                      <span
+                        className="inline-block h-4 w-10 rounded-full bg-md-surface-container-highest animate-pulse align-middle"
+                        aria-label="Syncing pomodoros completed"
+                      />
+                    )
+                  ) : (
+                    workSessions.length
+                  )}
                 </span>
                 Pomodoros Completed
               </div>
               <div>
                 <span className="block font-bold text-sm text-md-on-surface">
-                  {activeTagsCount}
+                  {isTagsSkeleton ? (
+                    isOfflineUnavailable ? (
+                      <span aria-label="Tags count unavailable offline">—</span>
+                    ) : (
+                      <span
+                        className="inline-block h-4 w-10 rounded-full bg-md-surface-container-highest animate-pulse align-middle"
+                        aria-label="Syncing tags count"
+                      />
+                    )
+                  ) : (
+                    activeTagsCount
+                  )}
                 </span>
                 Tags Created
               </div>
@@ -340,7 +440,7 @@ export const ProfileSummaryCard: React.FC<ProfileSummaryCardProps> = ({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="filled" size="sm" disabled={isSaving}>
+            <Button type="submit" variant="filled" size="sm" disabled={isSaving || isHydrating}>
               {isSaving ? 'Saving...' : 'Save Profile'}
             </Button>
           </div>
