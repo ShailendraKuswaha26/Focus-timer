@@ -3,8 +3,8 @@ import { setupGoogle } from "@convex-dev/auth/methods/google/server";
 import { components, internal } from "./_generated/api";
 
 const DEFAULT_ALLOWED_REDIRECT_ORIGINS = [
-  "https://focus-timer.sondrelassen.workers.dev",
-  "https://dev-focus-timer.sondrelassen.workers.dev",
+  "https://focus.namlos.studio",
+  "https://focus-dev.namlos.studio",
   "http://localhost:5173",
 ];
 

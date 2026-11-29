@@ -25,16 +25,13 @@ export function isProduction(): boolean {
     return false;
   }
 
-  // Cloudflare deployments (*.workers.dev)
+  // Cloudflare Workers default subdomains (*.workers.dev) are never production
   if (hostname.endsWith('.workers.dev')) {
-    // Only the exact root production URL is production
-    // e.g. "focus-timer.sondrelassen.workers.dev" is production
-    // "feature-user-profile-and-data-focus-timer.sondrelassen.workers.dev" is preview
-    return hostname === 'focus-timer.sondrelassen.workers.dev';
+    return false;
   }
 
-  // Check subdomain/domain labels excluding the TLD so custom .dev production domains
-  // (e.g. "pomodor.dev") are treated as production while "dev.pomodor.dev" is not.
+  // Check subdomain/domain labels excluding the TLD so custom production domains
+  // (e.g. "focus.namlos.studio") are treated as production while "focus-dev.namlos.studio" is not.
   const labels = hostname.split('.').slice(0, -1);
   const nonProdTokens = new Set(['dev', 'preview', 'stage', 'staging']);
   const hasNonProdLabel = labels.some((label) =>

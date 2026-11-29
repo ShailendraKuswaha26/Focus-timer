@@ -5,5 +5,20 @@
     "directory": "./dist",
     "not_found_handling": "single-page-application"
   },
-  "previews": {}
+  "env": {
+    "dev": {
+      "name": "focus-timer-dev",
+      "workers_dev": false,
+      "assets": {
+        "directory": "./dist",
+        "not_found_handling": "single-page-application"
+      },
+      "routes": [
+        {
+          "pattern": "focus-dev.namlos.studio",
+          "custom_domain": true
+        }
+      ]
+    }
+  }
 }

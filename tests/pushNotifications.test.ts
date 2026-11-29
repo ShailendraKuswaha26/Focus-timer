@@ -98,9 +98,9 @@ describe("Web Push Backend & Declarative Push", () => {
       notification: {
         title: "Pomodor — Focus session complete",
         body: "Your focus timer has finished. Time for a break.",
-        navigate: "https://focus-timer.sondrelassen.workers.dev/",
-        icon: "https://focus-timer.sondrelassen.workers.dev/icon-192.png",
-        badge: "https://focus-timer.sondrelassen.workers.dev/badge-72.png",
+        navigate: "https://focus.namlos.studio/",
+        icon: "https://focus.namlos.studio/icon-192.png",
+        badge: "https://focus.namlos.studio/badge-72.png",
         tag: "pomodor-session-run-test-123",
         silent: false,
         timestamp: Math.round(Date.now()),
@@ -195,7 +195,7 @@ describe("Web Push Backend & Declarative Push", () => {
       auth: stdB64Auth,
       userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/125.0 Mobile",
       isMobile: true,
-      origin: "https://dev-focus-timer.sondrelassen.workers.dev/timer?foo=bar",
+      origin: "https://focus-dev.namlos.studio/timer?foo=bar",
     });
 
     const deviceStatus = await asUser.query(api.push.getDeviceSubscriptionStatus, {
@@ -209,7 +209,7 @@ describe("Web Push Backend & Declarative Push", () => {
     expect(ctxBefore.subscriptions).toHaveLength(1);
     expect(ctxBefore.subscriptions[0].isMobile).toBe(true);
     expect(ctxBefore.subscriptions[0].origin).toBe(
-      "https://dev-focus-timer.sondrelassen.workers.dev"
+      "https://focus-dev.namlos.studio"
     );
 
     // Unauthorized HTTPS origins never overwrite an existing valid origin
@@ -223,7 +223,7 @@ describe("Web Push Backend & Declarative Push", () => {
     });
     const ctxSanitized = await t.query(internal.push.getPushDispatchContext, { userId });
     expect(ctxSanitized.subscriptions[0].origin).toBe(
-      "https://dev-focus-timer.sondrelassen.workers.dev"
+      "https://focus-dev.namlos.studio"
     );
 
     // Unauthorized origins are stripped on fresh registrations
@@ -748,15 +748,22 @@ describe("Web Push Backend & Declarative Push", () => {
     expect(dispatchCtx.subscriptions).toHaveLength(1);
     expect("rotationTokenHash" in dispatchCtx.subscriptions[0]).toBe(false);
 
-    // CORS preflight allows known app origin and omits header for evil origin
+    // CORS preflight allows known app origin and omits header for evil or retired origins
     const goodPreflight = await t.fetch("/push/rotate", {
       method: "OPTIONS",
-      headers: { Origin: "https://focus-timer.sondrelassen.workers.dev" },
+      headers: { Origin: "https://focus.namlos.studio" },
     });
     expect(goodPreflight.status).toBe(204);
     expect(goodPreflight.headers.get("access-control-allow-origin")).toBe(
-      "https://focus-timer.sondrelassen.workers.dev"
+      "https://focus.namlos.studio"
     );
+
+    const legacyPreflight = await t.fetch("/push/rotate", {
+      method: "OPTIONS",
+      headers: { Origin: "https://focus-timer.sondrelassen.workers.dev" },
+    });
+    expect(legacyPreflight.status).toBe(204);
+    expect(legacyPreflight.headers.get("access-control-allow-origin")).toBeNull();
 
     const evilPreflight = await t.fetch("/push/rotate", {
       method: "OPTIONS",
@@ -825,7 +832,7 @@ describe("Web Push Backend & Declarative Push", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Origin: "https://focus-timer.sondrelassen.workers.dev",
+        Origin: "https://focus.namlos.studio",
       },
       body: JSON.stringify({
         deviceId: "iphone-rotate-1",
