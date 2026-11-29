@@ -94,7 +94,7 @@ export function isAllowedAppOrigin(url: URL): boolean {
   if (url.protocol !== "https:") return false;
 
   const hostname = url.hostname.toLowerCase();
-  if (hostname === "focus-timer.sondrelassen.workers.dev" || hostname.endsWith(".sondrelassen.workers.dev")) {
+  if (hostname === "focus.namlos.studio" || hostname === "focus-dev.namlos.studio") {
     return true;
   }
 

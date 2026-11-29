@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import * as webPush from "web-push";
 
-const DEFAULT_APP_ORIGIN = "https://focus-timer.sondrelassen.workers.dev";
+const DEFAULT_APP_ORIGIN = "https://focus.namlos.studio";
 const PUSH_FETCH_TIMEOUT_MS = 10_000;
 const MAX_RETRY_AFTER_MS = 3_000;
 const TRANSIENT_RETRY_DELAY_MS = 500;
@@ -125,8 +125,8 @@ function isAllowedPushOrigin(url: URL): boolean {
   if (url.protocol !== "https:") return false;
   const hostname = url.hostname.toLowerCase();
   if (
-    hostname === "focus-timer.sondrelassen.workers.dev" ||
-    hostname.endsWith(".sondrelassen.workers.dev")
+    hostname === "focus.namlos.studio" ||
+    hostname === "focus-dev.namlos.studio"
   ) {
     return true;
   }
