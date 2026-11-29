@@ -8,15 +8,19 @@ import { markGuestDataModified } from '../../services/sync/offlineOutbox';
 interface UseCoffeeDataParams {
   isAuthenticated: boolean;
   isAdoptionPaused?: boolean;
+  isExpectingCloudSession?: boolean;
   convexSync: ReturnType<typeof useAuthProfile>['convexSync'];
 }
 
 export function useCoffeeData({
   isAuthenticated,
+  isExpectingCloudSession = false,
   convexSync,
 }: UseCoffeeDataParams) {
   const { isConvexConfigured, convexCoffee, mutations: convexMutations } = convexSync;
   const isCloudMode = isConvexConfigured && isAuthenticated;
+  const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
+  isExpectingCloudSessionRef.current = isExpectingCloudSession;
 
   const [guestCoffeeCups, setGuestCoffeeCups] = useState<CoffeeCup[]>([]);
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
@@ -61,6 +65,10 @@ export function useCoffeeData({
         };
       }
 
+      if (isExpectingCloudSessionRef.current) {
+        throw new Error('Cloud session is still syncing. Please try again in a moment.');
+      }
+
       const created = await coffeeRepository.addCup(today, tagId);
       markGuestDataModified();
       const updated = await coffeeRepository.getAll();
@@ -84,6 +92,10 @@ export function useCoffeeData({
           ...(tagId !== undefined ? { tagId } : {}),
         });
         return Boolean(res);
+      }
+
+      if (isExpectingCloudSessionRef.current) {
+        return false;
       }
 
       const removedCup = await coffeeRepository.removeCup(today, tagId, cupId);

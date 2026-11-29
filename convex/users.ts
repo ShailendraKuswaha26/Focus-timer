@@ -32,6 +32,12 @@ export const current = query({
     const user = await getAuthenticatedUser(ctx);
     if (!user) return null;
 
+    const latestSession = await ctx.db
+      .query("sessions")
+      .withIndex("by_user_completed", (q) => q.eq("userId", user._id))
+      .order("desc")
+      .first();
+
     return {
       id: user._id,
       email: user.email || "",
@@ -42,6 +48,7 @@ export const current = query({
       createdAt: user.createdAt || new Date(user._creationTime).toISOString(),
       settings: user.settings || DEFAULT_SETTINGS,
       tags: user.tags ?? DEFAULT_TAGS,
+      lastSessionCompletedAt: latestSession?.completedAt ?? null,
     };
   },
 });

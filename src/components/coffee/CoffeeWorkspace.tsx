@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Coffee, Plus, Minus } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { useAuthProfile } from '../../context/AuthProfileContext';
 import { CoffeeTagSelector } from './CoffeeTagSelector';
 import { toDateKey } from '../../utils/dates';
 import { getAlphaColor, sanitizeHexColor } from '../../utils/colors';
@@ -49,7 +50,24 @@ export function resolveCoffeeShortcutAction(
 
 export const CoffeeWorkspace: React.FC = () => {
   const { coffeeCups, addCoffeeCup, removeCoffeeCup, activeTags, tags, activeTagId } = useData();
+  const {
+    isAuthenticated,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    isCloudWriteBlocked,
+    cloudSnapshot,
+    convexSync,
+  } = useAuthProfile();
   const [selectedTagId, setSelectedTagId] = useState<string | null>(activeTagId);
+
+  const isCoffeeCountLoading =
+    isCloudUserHydrating ||
+    (isExpectingCloudSession &&
+      isAuthenticated &&
+      convexSync.convexCoffee === undefined &&
+      convexSync.isConvexConnected);
+  const isCoffeeActionsDisabled = isCloudWriteBlocked || isCoffeeCountLoading;
+  const isCoffeeTagSkeleton = isCloudUserHydrating && !cloudSnapshot?.tags;
 
   // Mimic the timer's tag selector: coffee tag observes the timer tag, but not vice versa
   useEffect(() => {
@@ -105,19 +123,20 @@ export const CoffeeWorkspace: React.FC = () => {
   }, [cupsForDate, tags]);
 
   const handleAdd = useCallback(async () => {
+    if (isCoffeeActionsDisabled) return;
     try {
       await addCoffeeCup(selectedTagId, toDateKey(new Date()));
     } catch (err) {
       console.warn('Failed to add coffee cup:', err);
     }
-  }, [addCoffeeCup, selectedTagId]);
+  }, [isCoffeeActionsDisabled, addCoffeeCup, selectedTagId]);
 
   // Find cups logged for today matching the currently selected tag (or untagged if selectedTagId is null)
   const cupsOfSelectedTag = useMemo(() => {
     return cupsForDate.filter((c) => (selectedTagId ? c.tagId === selectedTagId : !c.tagId));
   }, [cupsForDate, selectedTagId]);
 
-  const canRemove = cupsOfSelectedTag.length > 0;
+  const canRemove = !isCoffeeActionsDisabled && cupsOfSelectedTag.length > 0;
 
   const handleRemove = useCallback(async () => {
     if (!canRemove) return;
@@ -134,6 +153,7 @@ export const CoffeeWorkspace: React.FC = () => {
 
   // Keyboard shortcut listener (+ / = to add cup, - to remove cup)
   useEffect(() => {
+    if (isCoffeeActionsDisabled) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       const hasOpenOverlay = Boolean(
         document.querySelector('[role="dialog"], [role="listbox"]')
@@ -150,7 +170,7 @@ export const CoffeeWorkspace: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleAdd, handleRemove]);
+  }, [isCoffeeActionsDisabled, handleAdd, handleRemove]);
 
   return (
     <div className="w-full max-w-xl mx-auto flex flex-col items-center justify-center py-6 px-4">
@@ -159,6 +179,8 @@ export const CoffeeWorkspace: React.FC = () => {
         <CoffeeTagSelector
           selectedTagId={selectedTagId}
           onSelectTagId={setSelectedTagId}
+          isSkeleton={isCoffeeTagSkeleton}
+          disabled={isCoffeeActionsDisabled}
         />
       </div>
 
@@ -175,12 +197,19 @@ export const CoffeeWorkspace: React.FC = () => {
               </div>
 
               {/* Total Cups Number */}
-              <div className="text-6xl md:text-7xl font-extrabold text-md-on-surface tracking-tighter tabular-nums font-mono drop-shadow-xs">
-                {totalCount}
-              </div>
+              {isCoffeeCountLoading ? (
+                <div
+                  className="h-16 md:h-[72px] w-16 my-1 rounded-2xl bg-md-surface-container-highest animate-pulse"
+                  aria-label="Loading coffee count"
+                />
+              ) : (
+                <div className="text-6xl md:text-7xl font-extrabold text-md-on-surface tracking-tighter tabular-nums font-mono drop-shadow-xs">
+                  {totalCount}
+                </div>
+              )}
 
               <div className="text-xs font-bold text-md-on-surface-variant mt-0.5 uppercase tracking-wider">
-                {totalCount === 1 ? 'Cup Total' : 'Cups Total'}
+                {isCoffeeCountLoading ? 'Syncing...' : totalCount === 1 ? 'Cup Total' : 'Cups Total'}
               </div>
             </div>
           </div>
@@ -195,7 +224,9 @@ export const CoffeeWorkspace: React.FC = () => {
             onClick={handleRemove}
             disabled={!canRemove}
             title={
-              !canRemove
+              isCoffeeActionsDisabled
+                ? 'Syncing cloud data...'
+                : !canRemove
                 ? selectedTagId
                   ? `No cups logged with tag "${currentTagName}" to remove`
                   : 'No untagged cups to remove'
@@ -207,7 +238,9 @@ export const CoffeeWorkspace: React.FC = () => {
                 : 'bg-md-surface-container-high hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface'
             }`}
             aria-label={
-              !canRemove
+              isCoffeeActionsDisabled
+                ? 'Syncing cloud data...'
+                : !canRemove
                 ? 'No cups available to remove for the selected tag'
                 : `Remove cup of coffee (${currentTagName})`
             }
@@ -219,10 +252,17 @@ export const CoffeeWorkspace: React.FC = () => {
         {/* Add Button (Hero FAB showing next cup tag indicator) */}
         <button
           onClick={handleAdd}
-          className="flex items-center justify-center w-20 h-20 rounded-full text-white shadow-elevation-2 hover:shadow-elevation-3 transition-all duration-200 active:scale-95 group relative shrink-0"
+          disabled={isCoffeeActionsDisabled}
+          className={`flex items-center justify-center w-20 h-20 rounded-full text-white shadow-elevation-2 hover:shadow-elevation-3 transition-all duration-200 active:scale-95 group relative shrink-0 ${
+            isCoffeeActionsDisabled ? 'opacity-50 cursor-not-allowed pointer-events-none' : ''
+          }`}
           style={{ backgroundColor: sanitizeHexColor(currentTagColor, '#8D6E63') }}
-          aria-label={`Add cup of coffee with tag ${currentTagName}`}
-          title={`Add cup (${currentTagName})`}
+          aria-label={
+            isCoffeeActionsDisabled
+              ? 'Syncing cloud data...'
+              : `Add cup of coffee with tag ${currentTagName}`
+          }
+          title={isCoffeeActionsDisabled ? 'Syncing cloud data...' : `Add cup (${currentTagName})`}
         >
           <Plus className="w-9 h-9 stroke-[2.5]" />
         </button>
@@ -230,7 +270,15 @@ export const CoffeeWorkspace: React.FC = () => {
 
       {/* Helper Cue directly below plus/minus buttons */}
       <div className="text-[11px] text-md-outline mb-4 select-none text-center">
-        Tap <kbd className="font-mono px-1 py-0.5 rounded bg-md-surface-container border border-md-outline-variant/30 text-md-on-surface">+</kbd> (or press <kbd className="font-mono px-1 py-0.5 rounded bg-md-surface-container border border-md-outline-variant/30 text-md-on-surface">+</kbd>) to log a cup with <span className="font-bold text-md-on-surface">{currentTagName}</span>
+        Tap <kbd className="font-mono px-1 py-0.5 rounded bg-md-surface-container border border-md-outline-variant/30 text-md-on-surface">+</kbd> (or press <kbd className="font-mono px-1 py-0.5 rounded bg-md-surface-container border border-md-outline-variant/30 text-md-on-surface">+</kbd>) to log a cup with{' '}
+        {isCoffeeTagSkeleton ? (
+          <span
+            className="inline-block h-3 w-16 rounded-full bg-md-surface-container-highest animate-pulse align-middle"
+            aria-label="Loading tag"
+          />
+        ) : (
+          <span className="font-bold text-md-on-surface">{currentTagName}</span>
+        )}
       </div>
 
       {/* 4. Visual Cup Tray (Uniform cups logged today - click any cup to select its tag) */}
@@ -245,8 +293,12 @@ export const CoffeeWorkspace: React.FC = () => {
               <button
                 key={cup.id}
                 type="button"
-                onClick={() => setSelectedTagId(cup.tagId ?? null)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-md-primary rounded-xl group"
+                disabled={isCoffeeActionsDisabled}
+                onClick={() => {
+                  if (isCoffeeActionsDisabled) return;
+                  setSelectedTagId(cup.tagId ?? null);
+                }}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-md-primary rounded-xl group disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none"
                 title={`Cup #${idx + 1}: ${cupName} (Click to select this tag)`}
                 aria-label={`Select tag ${cupName} from Cup #${idx + 1}`}
               >
@@ -271,8 +323,13 @@ export const CoffeeWorkspace: React.FC = () => {
               return (
                 <button
                   key={item.tagId ?? 'untagged'}
-                  onClick={() => setSelectedTagId(item.tagId)}
-                  className={`flex items-center gap-2 md:gap-1.5 min-h-[40px] md:min-h-0 px-3.5 py-1.5 md:px-2.5 md:py-1 rounded-full text-xs font-semibold transition-all border ${
+                  type="button"
+                  disabled={isCoffeeActionsDisabled}
+                  onClick={() => {
+                    if (isCoffeeActionsDisabled) return;
+                    setSelectedTagId(item.tagId);
+                  }}
+                  className={`flex items-center gap-2 md:gap-1.5 min-h-[40px] md:min-h-0 px-3.5 py-1.5 md:px-2.5 md:py-1 rounded-full text-xs font-semibold transition-all border disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none ${
                     isSelected
                       ? 'border-md-primary bg-md-primary/10 shadow-xs'
                       : 'border-md-outline-variant/30 bg-md-surface-container hover:bg-md-surface-container-high'
@@ -289,7 +346,7 @@ export const CoffeeWorkspace: React.FC = () => {
               );
             })}
           </div>
-        ) : (
+        ) : isCoffeeCountLoading ? null : (
           <span className="text-xs text-md-outline">
             No coffee logged for this day yet.
           </span>

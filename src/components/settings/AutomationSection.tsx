@@ -8,12 +8,14 @@ interface AutomationSectionProps {
   settings: UserSettings;
   updateSettings: (updates: Partial<UserSettings>) => void;
   onSaved: () => void;
+  disabled?: boolean;
 }
 
 export const AutomationSection: React.FC<AutomationSectionProps> = ({
   settings,
   updateSettings,
   onSaved,
+  disabled = false,
 }) => {
   return (
     <Card variant="filled" className="p-6 bg-md-surface-container-low border border-md-outline-variant/20 flex flex-col gap-5">
@@ -31,7 +33,9 @@ export const AutomationSection: React.FC<AutomationSectionProps> = ({
           <div className="text-sm font-semibold text-md-on-surface">Auto-start Breaks</div>
           <Switch
             checked={settings.autoStartBreaks}
+            disabled={disabled}
             onChange={(val) => {
+              if (disabled) return;
               updateSettings({ autoStartBreaks: val });
               onSaved();
             }}
@@ -42,7 +46,9 @@ export const AutomationSection: React.FC<AutomationSectionProps> = ({
           <div className="text-sm font-semibold text-md-on-surface">Auto-start Pomodoros</div>
           <Switch
             checked={settings.autoStartPomodoros}
+            disabled={disabled}
             onChange={(val) => {
+              if (disabled) return;
               updateSettings({ autoStartPomodoros: val });
               onSaved();
             }}

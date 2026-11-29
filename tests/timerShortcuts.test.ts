@@ -86,6 +86,24 @@ describe('Timer Keyboard Shortcuts & Focus Handling', () => {
         resolveTimerShortcutAction({ key: ' ', code: 'Space', target: activeLogoButton }, false)
       ).toBe('toggle');
     });
+
+    it('returns null for all shortcuts when disabled (e.g. during cloud hydration)', () => {
+      expect(
+        resolveTimerShortcutAction({ key: ' ', code: 'Space', target: bodyTarget }, false, true)
+      ).toBeNull();
+      expect(
+        resolveTimerShortcutAction({ key: 'ArrowLeft', target: bodyTarget }, false, true)
+      ).toBeNull();
+      expect(
+        resolveTimerShortcutAction({ key: 'ArrowRight', target: bodyTarget }, false, true)
+      ).toBeNull();
+      expect(
+        resolveTimerShortcutAction({ key: 'r', target: bodyTarget }, false, true)
+      ).toBeNull();
+      expect(
+        resolveTimerShortcutAction({ key: 'R', target: bodyTarget }, false, true)
+      ).toBeNull();
+    });
   });
 
   describe('shouldBlurActiveElementForTimerShortcuts', () => {

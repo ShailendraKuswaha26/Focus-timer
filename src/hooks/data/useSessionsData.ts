@@ -7,15 +7,19 @@ import { markGuestDataModified } from '../../services/sync/offlineOutbox';
 interface UseSessionsDataParams {
   isAuthenticated: boolean;
   isAdoptionPaused?: boolean;
+  isExpectingCloudSession?: boolean;
   convexSync: ReturnType<typeof useAuthProfile>['convexSync'];
 }
 
 export function useSessionsData({
   isAuthenticated,
+  isExpectingCloudSession = false,
   convexSync,
 }: UseSessionsDataParams) {
   const { isConvexConfigured, convexSessions, mutations: convexMutations } = convexSync;
   const isCloudMode = isConvexConfigured && isAuthenticated;
+  const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
+  isExpectingCloudSessionRef.current = isExpectingCloudSession;
 
   const [guestSessions, setGuestSessions] = useState<CompletedSession[]>([]);
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
@@ -62,6 +66,10 @@ export function useSessionsData({
           completedAt: serverSession?.completedAt ?? sessionData.completedAt,
           ...(sessionData.timerRunId ? { timerRunId: sessionData.timerRunId } : {}),
         };
+      }
+
+      if (isExpectingCloudSessionRef.current) {
+        throw new Error('Cloud session is still syncing. Please try again in a moment.');
       }
 
       const created = await sessionRepository.add(sessionData);

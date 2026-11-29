@@ -2,7 +2,15 @@ import React from 'react';
 import { useData } from '../../context/DataContext';
 import { TagSelectDropdown } from '../tags/TagSelectDropdown';
 
-export const TagSelector: React.FC = () => {
+interface TagSelectorProps {
+  isSkeleton?: boolean;
+  disabled?: boolean;
+}
+
+export const TagSelector: React.FC<TagSelectorProps> = ({
+  isSkeleton = false,
+  disabled = false,
+}) => {
   const { activeTagId, setActiveTagId } = useData();
 
   return (
@@ -10,6 +18,8 @@ export const TagSelector: React.FC = () => {
       selectedTagId={activeTagId}
       onSelectTagId={setActiveTagId}
       variant="timer"
+      isSkeleton={isSkeleton}
+      disabled={disabled}
     />
   );
 };

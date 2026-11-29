@@ -4,8 +4,19 @@ import { api } from '../../../convex/_generated/api';
 import { isConvexConfigured } from './ConvexClient';
 import { DEVICE_ID } from '../../context/timer/timerPersistence';
 
-export function useConvexSync(isAuthenticated: boolean) {
+export interface UseConvexSyncOptions {
+  loadSessions?: boolean;
+  loadCoffee?: boolean;
+}
+
+export function useConvexSync(
+  isAuthenticated: boolean,
+  options: UseConvexSyncOptions = {}
+) {
+  const { loadSessions = true, loadCoffee = true } = options;
   const shouldQuery = isConvexConfigured && isAuthenticated;
+  const shouldQuerySessions = shouldQuery && loadSessions;
+  const shouldQueryCoffee = shouldQuery && loadCoffee;
   const connectionState = useConvexConnectionState();
   const isConvexConnected = isConvexConfigured && connectionState.isWebSocketConnected;
   const isConvexConnectedRef = useRef(isConvexConnected);
@@ -19,12 +30,12 @@ export function useConvexSync(isAuthenticated: boolean) {
 
   const convexCoffee = useQuery(
     api.coffee.list,
-    shouldQuery ? {} : 'skip'
+    shouldQueryCoffee ? {} : 'skip'
   );
 
   const convexSessions = useQuery(
     api.sessions.list,
-    shouldQuery ? {} : 'skip'
+    shouldQuerySessions ? {} : 'skip'
   );
 
   const vapidPublicKey = useQuery(

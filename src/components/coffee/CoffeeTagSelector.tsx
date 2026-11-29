@@ -5,11 +5,15 @@ import { TagSelectDropdown } from '../tags/TagSelectDropdown';
 export interface CoffeeTagSelectorProps {
   selectedTagId?: string | null;
   onSelectTagId?: (tagId: string | null) => void;
+  isSkeleton?: boolean;
+  disabled?: boolean;
 }
 
 export const CoffeeTagSelector: React.FC<CoffeeTagSelectorProps> = ({
   selectedTagId: controlledSelectedTagId,
   onSelectTagId: controlledOnSelectTagId,
+  isSkeleton = false,
+  disabled = false,
 }) => {
   const { activeTagId } = useData();
   const [internalTagId, setInternalTagId] = useState<string | null>(activeTagId);
@@ -28,6 +32,8 @@ export const CoffeeTagSelector: React.FC<CoffeeTagSelectorProps> = ({
       selectedTagId={selectedTagId}
       onSelectTagId={onSelectTagId}
       variant="coffee"
+      isSkeleton={isSkeleton}
+      disabled={disabled}
     />
   );
 };

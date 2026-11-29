@@ -291,32 +291,36 @@ const clampDuration = (val: unknown, fallback: number, max: number) =>
     ? Math.max(0.01, Math.min(max, Math.round(val * 100) / 100))
     : fallback;
 
+export function sanitizeSettings(saved: Partial<UserSettings> | null | undefined): UserSettings {
+  if (!saved || typeof saved !== 'object') return { ...DEFAULT_SETTINGS };
+  const m: UserSettings = { ...DEFAULT_SETTINGS, ...saved };
+  return {
+    ...m,
+    workDurationMinutes: clampDuration(m.workDurationMinutes, DEFAULT_SETTINGS.workDurationMinutes, 360),
+    shortBreakDurationMinutes: clampDuration(m.shortBreakDurationMinutes, DEFAULT_SETTINGS.shortBreakDurationMinutes, 120),
+    longBreakDurationMinutes: clampDuration(m.longBreakDurationMinutes, DEFAULT_SETTINGS.longBreakDurationMinutes, 180),
+    longBreakInterval:
+      typeof m.longBreakInterval === 'number' && Number.isFinite(m.longBreakInterval) && m.longBreakInterval >= 1
+        ? Math.max(1, Math.min(20, Math.floor(m.longBreakInterval)))
+        : DEFAULT_SETTINGS.longBreakInterval,
+    soundVolume:
+      typeof m.soundVolume === 'number' && Number.isFinite(m.soundVolume)
+        ? Math.max(0, Math.min(1, m.soundVolume))
+        : DEFAULT_SETTINGS.soundVolume,
+    soundEnabled: typeof m.soundEnabled === 'boolean' ? m.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    notificationsEnabled: typeof m.notificationsEnabled === 'boolean' ? m.notificationsEnabled : DEFAULT_SETTINGS.notificationsEnabled,
+    autoStartBreaks: typeof m.autoStartBreaks === 'boolean' ? m.autoStartBreaks : DEFAULT_SETTINGS.autoStartBreaks,
+    autoStartPomodoros: typeof m.autoStartPomodoros === 'boolean' ? m.autoStartPomodoros : DEFAULT_SETTINGS.autoStartPomodoros,
+    keepAwake: typeof m.keepAwake === 'boolean' ? m.keepAwake : DEFAULT_SETTINGS.keepAwake,
+  };
+}
+
 export class SettingsRepository {
   private static readonly KEY = 'settings_v1';
   constructor(private storage: IStorageService) {}
 
   private sanitize(saved: Partial<UserSettings> | null): UserSettings {
-    if (!saved || typeof saved !== 'object') return { ...DEFAULT_SETTINGS };
-    const m: UserSettings = { ...DEFAULT_SETTINGS, ...saved };
-    return {
-      ...m,
-      workDurationMinutes: clampDuration(m.workDurationMinutes, DEFAULT_SETTINGS.workDurationMinutes, 360),
-      shortBreakDurationMinutes: clampDuration(m.shortBreakDurationMinutes, DEFAULT_SETTINGS.shortBreakDurationMinutes, 120),
-      longBreakDurationMinutes: clampDuration(m.longBreakDurationMinutes, DEFAULT_SETTINGS.longBreakDurationMinutes, 180),
-      longBreakInterval:
-        typeof m.longBreakInterval === 'number' && Number.isFinite(m.longBreakInterval) && m.longBreakInterval >= 1
-          ? Math.max(1, Math.min(20, Math.floor(m.longBreakInterval)))
-          : DEFAULT_SETTINGS.longBreakInterval,
-      soundVolume:
-        typeof m.soundVolume === 'number' && Number.isFinite(m.soundVolume)
-          ? Math.max(0, Math.min(1, m.soundVolume))
-          : DEFAULT_SETTINGS.soundVolume,
-      soundEnabled: typeof m.soundEnabled === 'boolean' ? m.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
-      notificationsEnabled: typeof m.notificationsEnabled === 'boolean' ? m.notificationsEnabled : DEFAULT_SETTINGS.notificationsEnabled,
-      autoStartBreaks: typeof m.autoStartBreaks === 'boolean' ? m.autoStartBreaks : DEFAULT_SETTINGS.autoStartBreaks,
-      autoStartPomodoros: typeof m.autoStartPomodoros === 'boolean' ? m.autoStartPomodoros : DEFAULT_SETTINGS.autoStartPomodoros,
-      keepAwake: typeof m.keepAwake === 'boolean' ? m.keepAwake : DEFAULT_SETTINGS.keepAwake,
-    };
+    return sanitizeSettings(saved);
   }
 
   getSync(): UserSettings {

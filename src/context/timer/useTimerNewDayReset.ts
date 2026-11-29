@@ -18,8 +18,10 @@ import { telemetryTracker } from '../services';
 interface UseTimerNewDayResetParams {
   sessions: CompletedSession[];
   convexSessions: unknown;
+  lastCloudSessionCompletedAt?: string | null;
   isConvexConfigured: boolean;
   isAuthLoading?: boolean;
+  isTimerHydrating?: boolean;
   hasResolvedRemoteTimer: boolean;
   hasResolvedRemoteTimerRef: React.MutableRefObject<boolean>;
   remoteTimerRef: React.MutableRefObject<any>;
@@ -34,11 +36,47 @@ interface UseTimerNewDayResetParams {
   ) => void;
 }
 
+export function resolveNewDaySessionTimestamp(params: {
+  sessions: CompletedSession[];
+  convexSessions: unknown;
+  lastCloudSessionCompletedAt?: string | null;
+  isConvexConfigured: boolean;
+  isAuthenticated: boolean;
+}): {
+  hasResolvedSessionTimestamp: boolean;
+  effectiveLastSessionTimeMs: number | null;
+} {
+  const hasResolvedSessionTimestamp =
+    Array.isArray(params.convexSessions) ||
+    params.lastCloudSessionCompletedAt !== undefined;
+
+  const parsedCloudLatestMs =
+    typeof params.lastCloudSessionCompletedAt === 'string'
+      ? Date.parse(params.lastCloudSessionCompletedAt)
+      : NaN;
+
+  const effectiveLastSessionTimeMs =
+    params.isConvexConfigured &&
+    params.isAuthenticated &&
+    !Array.isArray(params.convexSessions)
+      ? Number.isFinite(parsedCloudLatestMs)
+        ? parsedCloudLatestMs
+        : null
+      : getLastSessionCompletedAt(params.sessions);
+
+  return {
+    hasResolvedSessionTimestamp,
+    effectiveLastSessionTimeMs,
+  };
+}
+
 export function useTimerNewDayReset({
   sessions,
   convexSessions,
+  lastCloudSessionCompletedAt,
   isConvexConfigured,
   isAuthLoading = false,
+  isTimerHydrating = false,
   hasResolvedRemoteTimer,
   hasResolvedRemoteTimerRef,
   remoteTimerRef,
@@ -49,16 +87,26 @@ export function useTimerNewDayReset({
   publishLocalTimerState,
 }: UseTimerNewDayResetParams) {
   const checkAndResetForNewDay = useCallback(() => {
+    if (isTimerHydrating) return false;
     if (refs.statusRef.current === 'RUNNING') return false;
 
     if (isConvexConfigured && isAuthLoading) {
       return false;
     }
 
+    const { hasResolvedSessionTimestamp, effectiveLastSessionTimeMs } =
+      resolveNewDaySessionTimestamp({
+        sessions,
+        convexSessions,
+        lastCloudSessionCompletedAt,
+        isConvexConfigured,
+        isAuthenticated: refs.isAuthenticatedRef.current,
+      });
+
     if (
       isConvexConfigured &&
       refs.isAuthenticatedRef.current &&
-      (!hasResolvedRemoteTimer || !hasResolvedRemoteTimerRef.current || convexSessions === undefined)
+      (!hasResolvedRemoteTimer || !hasResolvedRemoteTimerRef.current || !hasResolvedSessionTimestamp)
     ) {
       return false;
     }
@@ -99,7 +147,7 @@ export function useTimerNewDayReset({
     if (
       !shouldResetForNewDay({
         now,
-        lastSessionTimeMs: getLastSessionCompletedAt(sessions),
+        lastSessionTimeMs: effectiveLastSessionTimeMs,
         lastResetDayKey: effectiveLastResetDayKey,
         isTimerRunning: false,
       })
@@ -188,8 +236,10 @@ export function useTimerNewDayReset({
   }, [
     sessions,
     convexSessions,
+    lastCloudSessionCompletedAt,
     isConvexConfigured,
     isAuthLoading,
+    isTimerHydrating,
     hasResolvedRemoteTimer,
     hasResolvedRemoteTimerRef,
     remoteTimerRef,

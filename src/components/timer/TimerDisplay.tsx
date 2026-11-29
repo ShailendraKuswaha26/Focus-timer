@@ -10,6 +10,7 @@ interface TimerDisplayProps {
   totalSeconds: number;
   sessionType: SessionType;
   status: TimerStatus;
+  isSkeleton?: boolean;
 }
 
 /**
@@ -63,6 +64,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
   totalSeconds,
   sessionType,
   status,
+  isSkeleton = false,
 }) => {
   const { activeTagId, activeTags } = useData();
   const { targetEndTime } = useTimer();
@@ -115,6 +117,8 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
 
   // Smooth morphing transition and continuous countdown animation
   useEffect(() => {
+    if (isSkeleton) return;
+
     let animationFrameId: number;
     let lastTime = performance.now();
     const waveSpeed = 0.45; // ~14s per revolution when fully active
@@ -165,7 +169,43 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
 
     animationFrameId = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [status, center, baseRadius]);
+  }, [status, center, baseRadius, isSkeleton]);
+
+  if (isSkeleton) {
+    return (
+      <div className="relative flex flex-col items-center justify-center my-4 select-none">
+        <div className="relative w-72 h-72 md:w-80 md:h-80 flex items-center justify-center">
+          <svg
+            aria-hidden="true"
+            height="100%"
+            width="100%"
+            viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
+            className="drop-shadow-xs overflow-visible"
+          >
+            <path
+              d={initial.path}
+              stroke="var(--color-md-surface-container-highest, #E2E5EA)"
+              fill="transparent"
+              strokeWidth={stroke}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          <div
+            role="status"
+            aria-label="Loading timer"
+            className="absolute inset-0 flex items-center justify-center text-center z-10 pointer-events-none"
+          >
+            <div className="relative flex flex-col items-center justify-center">
+              <div className="absolute bottom-full mb-2.5 h-6 w-20 rounded-full bg-md-surface-container-high animate-pulse" />
+              <div className="h-12 md:h-[60px] w-36 md:w-44 rounded-2xl bg-md-surface-container-highest animate-pulse" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex flex-col items-center justify-center my-4 select-none">

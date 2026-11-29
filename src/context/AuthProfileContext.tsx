@@ -12,6 +12,7 @@ import { useAuthActions } from '@convex-dev/auth/react';
 import { useSignInWithGoogle, useOauth } from '@convex-dev/auth/methods/google/react';
 import { api } from '../../convex/_generated/api';
 import { UserSettings } from '../types/settings';
+import { Tag } from '../types/tag';
 import { UserProfile, DEFAULT_PROFILE, AuthState } from '../types/user';
 import { convexClient } from '../services/convex/ConvexClient';
 import { SoundService } from '../services/audio/SoundService';
@@ -23,9 +24,19 @@ import { useConvexSync } from '../services/convex/useConvexSync';
 import { usePushSubscriptionSync } from '../hooks/usePushSubscriptionSync';
 import { DEVICE_ID, TIMER_STORAGE_KEY } from './timer/timerPersistence';
 import { sanitizeProfile } from '../services/storage/guestRepositories';
+import {
+  CloudSnapshotV1,
+  clearCloudSnapshot,
+  patchCloudSnapshot,
+  readCloudSnapshot,
+  toCloudSnapshotSettings,
+} from '../services/storage/cloudSnapshotCache';
 import { LAST_DAY_RESET_STORAGE_KEY } from '../utils/newDayCheck';
+import { useNavigation } from './NavigationContext';
 import {
   clearGuestDataModifiedFlag,
+  getLocalDataOwner,
+  getLocalDataOwnerUserId,
   markGuestDataModified,
   setLocalDataOwner,
 } from '../services/sync/offlineOutbox';
@@ -41,6 +52,7 @@ import {
 } from './services';
 
 const LOGOUT_REMOTE_TIMEOUT_MS = 2500;
+export const CLOUD_HYDRATION_TIMEOUT_MS = 4000;
 
 const INITIAL_AUTH_STATE: AuthState = {
   isAuthenticated: false,
@@ -104,6 +116,7 @@ export async function clearAccountLocalCaches(): Promise<{
     profileRepository.resetToDefaults(),
   ]);
   clearGuestDataModifiedFlag();
+  clearCloudSnapshot();
   setLocalDataOwner('guest');
 
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -119,11 +132,64 @@ export async function clearAccountLocalCaches(): Promise<{
   return { cleanProfile, cleanSettings };
 }
 
+export function computeLazySyncLoadFlags(params: {
+  isAuthenticated: boolean;
+  localOwner: string | null;
+  currentView: string;
+  hasRequestedSessions: boolean;
+  hasRequestedCoffee: boolean;
+}): {
+  needsMigrationHistory: boolean;
+  loadSessions: boolean;
+  loadCoffee: boolean;
+} {
+  const needsMigrationHistory =
+    params.isAuthenticated &&
+    (params.localOwner === null || params.localOwner === 'guest');
+
+  const loadSessions =
+    params.hasRequestedSessions ||
+    needsMigrationHistory ||
+    params.currentView === 'stats' ||
+    params.currentView === 'tags' ||
+    params.currentView === 'profile';
+
+  const loadCoffee =
+    params.hasRequestedCoffee ||
+    needsMigrationHistory ||
+    params.currentView === 'coffee' ||
+    params.currentView === 'stats' ||
+    params.currentView === 'profile';
+
+  return {
+    needsMigrationHistory,
+    loadSessions,
+    loadCoffee,
+  };
+}
+
+export function computeCloudWriteBlocked(params: {
+  isCloudUserHydrating: boolean;
+  isExpectingCloudSession: boolean;
+  isAuthenticated: boolean;
+  hasCloudUserResolved: boolean;
+}): boolean {
+  return (
+    params.isCloudUserHydrating ||
+    (params.isExpectingCloudSession &&
+      (!params.isAuthenticated || !params.hasCloudUserResolved))
+  );
+}
+
 export interface AuthProfileContextValue {
   auth: AuthState;
   isAuthenticated: boolean;
   isAuthLoading: boolean;
   isLoggingOut: boolean;
+  isExpectingCloudSession: boolean;
+  isCloudUserHydrating: boolean;
+  isCloudWriteBlocked: boolean;
+  cloudSnapshot: CloudSnapshotV1 | null;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   syncWithCloud: () => Promise<void>;
@@ -162,10 +228,42 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const { signIn: startGoogleSignIn } = useSignInWithGoogle(api.auth);
   const { flowError: oauthFlowError } = useOauth();
 
+  const { currentView } = useNavigation();
+  const [hasRequestedSessions, setHasRequestedSessions] = useState<boolean>(false);
+  const [hasRequestedCoffee, setHasRequestedCoffee] = useState<boolean>(false);
+
   const isAuthenticated =
     !isLoggingOut && isConvexAuthAuthenticated && !isConvexAuthLoading;
 
-  const convexSync = useConvexSync(isAuthenticated);
+  useEffect(() => {
+    if (currentView === 'stats' || currentView === 'tags' || currentView === 'profile') {
+      setHasRequestedSessions(true);
+    }
+    if (currentView === 'coffee' || currentView === 'stats' || currentView === 'profile') {
+      setHasRequestedCoffee(true);
+    }
+  }, [currentView]);
+
+  useEffect(() => {
+    if (!isAuthenticated && !isConvexAuthLoading) {
+      setHasRequestedSessions(false);
+      setHasRequestedCoffee(false);
+    }
+  }, [isAuthenticated, isConvexAuthLoading]);
+
+  const localOwnerForSync = isAuthenticated ? getLocalDataOwner() : null;
+  const { loadSessions, loadCoffee } = computeLazySyncLoadFlags({
+    isAuthenticated,
+    localOwner: localOwnerForSync,
+    currentView,
+    hasRequestedSessions,
+    hasRequestedCoffee,
+  });
+
+  const convexSync = useConvexSync(isAuthenticated, {
+    loadSessions,
+    loadCoffee,
+  });
   const {
     isConvexConfigured,
     isConvexConnected,
@@ -175,8 +273,60 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     mutations: convexMutations,
   } = convexSync;
 
+  const [expectedCloudUserId, setExpectedCloudUserId] = useState<string | null>(() =>
+    isConvexConfigured ? getLocalDataOwnerUserId() : null
+  );
+  const [cachedSnapshot, setCachedSnapshot] = useState<CloudSnapshotV1 | null>(() =>
+    isConvexConfigured ? readCloudSnapshot(getLocalDataOwnerUserId()) : null
+  );
+  const [hydrationTimedOut, setHydrationTimedOut] = useState<boolean>(false);
+
   const isConvexConnectedRef = useRef(isConvexConnected);
   isConvexConnectedRef.current = isConvexConnected;
+
+  const hasAuthSettledUnauthenticated = !isConvexAuthLoading && !isConvexAuthAuthenticated;
+  const isExpectingCloudSession =
+    isConvexConfigured &&
+    !isLoggingOut &&
+    (isAuthenticated || (expectedCloudUserId !== null && !hasAuthSettledUnauthenticated));
+  const hasCloudUserResolved = Boolean(convexUser);
+  const isCloudUserHydrating =
+    isExpectingCloudSession && !hasCloudUserResolved && !hydrationTimedOut;
+  const isCloudWriteBlocked = computeCloudWriteBlocked({
+    isCloudUserHydrating,
+    isExpectingCloudSession,
+    isAuthenticated,
+    hasCloudUserResolved,
+  });
+
+  const isCloudWriteBlockedRef = useRef<boolean>(isCloudWriteBlocked);
+  isCloudWriteBlockedRef.current = isCloudWriteBlocked;
+  const hydrationDeadlineMsRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isExpectingCloudSession || hasCloudUserResolved) {
+      hydrationDeadlineMsRef.current = null;
+      setHydrationTimedOut(false);
+      return;
+    }
+    if (!isConvexAuthLoading && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      hydrationDeadlineMsRef.current = null;
+      setHydrationTimedOut(true);
+      return;
+    }
+    if (hydrationDeadlineMsRef.current === null) {
+      hydrationDeadlineMsRef.current = Date.now() + CLOUD_HYDRATION_TIMEOUT_MS;
+    }
+    const remainingMs = Math.max(0, hydrationDeadlineMsRef.current - Date.now());
+    if (remainingMs === 0) {
+      setHydrationTimedOut(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setHydrationTimedOut(true);
+    }, remainingMs);
+    return () => clearTimeout(timer);
+  }, [isExpectingCloudSession, hasCloudUserResolved, isConvexAuthLoading]);
 
   const shouldUseCloudState =
     isConvexConfigured &&
@@ -190,8 +340,14 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
         notificationsEnabled: localSettings.notificationsEnabled,
       };
     }
+    if (isExpectingCloudSession && cachedSnapshot?.settings) {
+      return {
+        ...cachedSnapshot.settings,
+        notificationsEnabled: localSettings.notificationsEnabled,
+      };
+    }
     return localSettings;
-  }, [shouldUseCloudState, convexUser?.settings, localSettings]);
+  }, [shouldUseCloudState, convexUser?.settings, isExpectingCloudSession, cachedSnapshot?.settings, localSettings]);
 
   const profile = useMemo<UserProfile>(() => {
     if (shouldUseCloudState && convexUser) {
@@ -204,14 +360,28 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
         dailyGoalMinutes: convexUser.dailyGoalMinutes,
       });
     }
+    if (isExpectingCloudSession && cachedSnapshot?.profile) {
+      return cachedSnapshot.profile;
+    }
     return localProfile;
-  }, [shouldUseCloudState, convexUser, localProfile]);
+  }, [shouldUseCloudState, convexUser, isExpectingCloudSession, cachedSnapshot?.profile, localProfile]);
 
   const settingsRef = useRef<UserSettings>(settings);
   settingsRef.current = settings;
 
   const profileRef = useRef<UserProfile>(profile);
   profileRef.current = profile;
+
+  // Persist live cloud profile, settings, and tags to the read-only cold-start snapshot cache
+  useEffect(() => {
+    if (!shouldUseCloudState || !convexUser?.id) return;
+    setExpectedCloudUserId(convexUser.id);
+    patchCloudSnapshot(convexUser.id, {
+      profile,
+      ...(convexUser.settings ? { settings: toCloudSnapshotSettings(convexUser.settings) } : {}),
+      ...(Array.isArray(convexUser.tags) ? { tags: convexUser.tags as Tag[] } : {}),
+    });
+  }, [shouldUseCloudState, convexUser?.id, convexUser?.settings, convexUser?.tags, profile]);
 
   useEffect(() => {
     if (!shouldUseCloudState || !convexUser) return;
@@ -244,6 +414,8 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       });
 
       if (options.wipeCaches) {
+        setCachedSnapshot(null);
+        setExpectedCloudUserId(null);
         const { cleanProfile, cleanSettings } = await clearAccountLocalCaches();
         setLocalProfile(cleanProfile);
         setLocalSettings(cleanSettings);
@@ -385,6 +557,12 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return;
     }
 
+    if (cachedSnapshot !== null || expectedCloudUserId !== null) {
+      clearCloudSnapshot();
+      setCachedSnapshot(null);
+      setExpectedCloudUserId(null);
+    }
+
     if (wasConvexAuthenticatedRef.current) {
       wasConvexAuthenticatedRef.current = false;
       // Preserve the browser PushSubscription across transient token/network flickers on mobile
@@ -400,6 +578,8 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     isConvexConfigured,
     isConvexAuthLoading,
     isConvexAuthAuthenticated,
+    cachedSnapshot,
+    expectedCloudUserId,
     resetLocalAuthUi,
   ]);
 
@@ -454,6 +634,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const updateProfile = useCallback(
     async (newProfile: Partial<UserProfile>): Promise<void> => {
+      if (isCloudWriteBlockedRef.current) {
+        return;
+      }
+
       const patchPayload = {
         ...(newProfile.displayName !== undefined ? { displayName: newProfile.displayName } : {}),
         ...(newProfile.avatarEmoji !== undefined ? { avatarEmoji: newProfile.avatarEmoji } : {}),
@@ -479,6 +663,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const resetProfileToDefaults = useCallback(async (): Promise<UserProfile> => {
+    if (isCloudWriteBlockedRef.current) {
+      return profileRef.current;
+    }
+
     const defaultProfile = await profileRepository.resetToDefaults();
     setLocalProfile(defaultProfile);
     const patch = {
@@ -495,6 +683,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const updateSettings = useCallback(
     async (newValues: Partial<UserSettings>): Promise<void> => {
+      if (isCloudWriteBlockedRef.current) {
+        return;
+      }
+
       const definedLocalValues = Object.fromEntries(
         Object.entries(pickLocalSettings(newValues)).filter(([, v]) => v !== undefined)
       ) as Partial<UserSettings>;
@@ -536,6 +728,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const resetSettingsToDefaults = useCallback(async (): Promise<UserSettings> => {
+    if (isCloudWriteBlockedRef.current) {
+      return settingsRef.current;
+    }
+
     const defaultSettings = await settingsRepository.resetToDefaults();
     setLocalSettings(defaultSettings);
 
@@ -582,6 +778,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       isAuthenticated,
       isAuthLoading: isConvexAuthLoading,
       isLoggingOut,
+      isExpectingCloudSession,
+      isCloudUserHydrating,
+      isCloudWriteBlocked,
+      cloudSnapshot: cachedSnapshot,
       loginWithGoogle,
       logout,
       syncWithCloud,
@@ -602,6 +802,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       isAuthenticated,
       isConvexAuthLoading,
       isLoggingOut,
+      isExpectingCloudSession,
+      isCloudUserHydrating,
+      isCloudWriteBlocked,
+      cachedSnapshot,
       loginWithGoogle,
       logout,
       syncWithCloud,

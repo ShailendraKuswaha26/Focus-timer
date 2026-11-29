@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
-import { Download, Check, AlertTriangle } from 'lucide-react';
+import { Download, Check, AlertTriangle, RefreshCw } from 'lucide-react';
 import { BackupData } from '../../types/user';
 import { toDateKey } from '../../utils/dates';
 
@@ -9,12 +9,16 @@ interface DataManagementCardProps {
   exportBackup: () => BackupData;
   statusMessage: string | null;
   errorMessage: string | null;
+  isDisabled?: boolean;
+  isOfflineUnavailable?: boolean;
 }
 
 export const DataManagementCard: React.FC<DataManagementCardProps> = ({
   exportBackup,
   statusMessage,
   errorMessage,
+  isDisabled = false,
+  isOfflineUnavailable = false,
 }) => {
   const [exportedSuccess, setExportedSuccess] = useState(false);
   const exportTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -27,7 +31,10 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
     };
   }, []);
 
+  const isExportDisabled = isDisabled || isOfflineUnavailable;
+
   const handleExportData = () => {
+    if (isExportDisabled) return;
     const backup = exportBackup();
     const jsonStr = JSON.stringify(backup, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -65,9 +72,20 @@ export const DataManagementCard: React.FC<DataManagementCardProps> = ({
         <Button
           variant="tonal"
           className="flex-1 justify-center"
+          disabled={isExportDisabled}
           onClick={handleExportData}
         >
-          {exportedSuccess ? (
+          {isOfflineUnavailable ? (
+            <>
+              <AlertTriangle className="w-4 h-4 mr-2" />
+              <span>Reconnect to export cloud history</span>
+            </>
+          ) : isDisabled ? (
+            <>
+              <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+              <span>Syncing cloud history...</span>
+            </>
+          ) : exportedSuccess ? (
             <>
               <Check className="w-4 h-4 mr-2 text-emerald-600" />
               <span>Backup Downloaded!</span>

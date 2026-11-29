@@ -7,12 +7,14 @@ interface CycleIndicatorProps {
   currentCycle: number;
   maxCycles: number;
   sessionType: SessionType;
+  isSkeleton?: boolean;
 }
 
 export const CycleIndicator: React.FC<CycleIndicatorProps> = ({
   currentCycle,
   maxCycles,
   sessionType,
+  isSkeleton = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const activeDotRef = useRef<HTMLDivElement>(null);
@@ -32,13 +34,15 @@ export const CycleIndicator: React.FC<CycleIndicatorProps> = ({
   };
 
   useEffect(() => {
+    if (isSkeleton) return;
     updateScrollCues();
     window.addEventListener('resize', updateScrollCues);
     return () => window.removeEventListener('resize', updateScrollCues);
-  }, [maxCycles]);
+  }, [maxCycles, isSkeleton]);
 
   // Center active cycle dot whenever the cycle progresses
   useEffect(() => {
+    if (isSkeleton) return;
     if (activeDotRef.current && containerRef.current) {
       activeDotRef.current.scrollIntoView({
         behavior: 'smooth',
@@ -61,7 +65,7 @@ export const CycleIndicator: React.FC<CycleIndicatorProps> = ({
         scrollCueTimeoutRef.current = null;
       }
     };
-  }, [currentCycle, sessionType]);
+  }, [currentCycle, sessionType, isSkeleton]);
 
   // Scroll container smoothly by an offset
   const scroll = (direction: 'left' | 'right') => {
@@ -73,6 +77,24 @@ export const CycleIndicator: React.FC<CycleIndicatorProps> = ({
       behavior: 'smooth',
     });
   };
+
+  if (isSkeleton) {
+    return (
+      <div
+        aria-hidden="true"
+        className="relative w-full max-w-[280px] md:max-w-[320px] flex items-center justify-center py-2 select-none"
+      >
+        <div className="flex items-center gap-2 px-6 py-1">
+          {[0, 1, 2, 3].map((dot) => (
+            <div
+              key={dot}
+              className="w-2.5 h-2.5 rounded-full bg-md-surface-container-highest animate-pulse shrink-0"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative w-full max-w-[280px] md:max-w-[320px] flex items-center justify-center py-2 select-none">

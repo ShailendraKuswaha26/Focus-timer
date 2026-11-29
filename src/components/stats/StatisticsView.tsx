@@ -24,8 +24,21 @@ import { AllTimeActivityView } from './AllTimeActivityView';
 import { CustomActivityView } from './CustomActivityView';
 
 export const StatisticsView: React.FC = () => {
-  const { auth } = useAuthProfile();
+  const {
+    auth,
+    isAuthenticated,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    convexSync,
+  } = useAuthProfile();
   const { setCurrentView } = useNavigation();
+  const isStatsHydrating =
+    isCloudUserHydrating ||
+    (isExpectingCloudSession &&
+      isAuthenticated &&
+      (convexSync.convexSessions === undefined ||
+        convexSync.convexCoffee === undefined) &&
+      convexSync.isConvexConnected);
   const {
     periodType,
     setPeriodType,
@@ -54,8 +67,17 @@ export const StatisticsView: React.FC = () => {
   return (
     <div className="w-full max-w-4xl mx-auto py-6 px-4 flex flex-col gap-6 min-w-0">
       {/* View Header */}
-      <div>
+      <div className="flex items-center justify-between gap-3">
         <h2 className="text-2xl font-bold text-md-on-surface">Statistics</h2>
+        {isStatsHydrating && (
+          <span
+            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-md-surface-container text-xs font-medium text-md-on-surface-variant"
+            aria-live="polite"
+          >
+            <span className="w-2 h-2 rounded-full bg-md-primary animate-pulse" />
+            Syncing cloud history...
+          </span>
+        )}
       </div>
 
       {auth.isTokenExpired && (
@@ -112,9 +134,16 @@ export const StatisticsView: React.FC = () => {
               <Clock className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
-                {formatDurationHoursMins(totalFocusSeconds)}
-              </div>
+              {isStatsHydrating ? (
+                <div
+                  className="h-7 w-20 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
+                  aria-label="Loading focus duration"
+                />
+              ) : (
+                <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
+                  {formatDurationHoursMins(totalFocusSeconds)}
+                </div>
+              )}
               <div className="text-xs font-medium text-md-on-surface-variant">
                 Focus Duration
               </div>
@@ -127,9 +156,16 @@ export const StatisticsView: React.FC = () => {
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
-                {totalWorkCount}
-              </div>
+              {isStatsHydrating ? (
+                <div
+                  className="h-7 w-12 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
+                  aria-label="Loading completed pomodoros"
+                />
+              ) : (
+                <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
+                  {totalWorkCount}
+                </div>
+              )}
               <div className="text-xs font-medium text-md-on-surface-variant">
                 Completed Pomodoros
               </div>
@@ -142,9 +178,16 @@ export const StatisticsView: React.FC = () => {
               <Award className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="text-xl font-bold text-md-on-surface tracking-tight truncate">
-                {productiveMetric.value}
-              </div>
+              {isStatsHydrating ? (
+                <div
+                  className="h-6 w-24 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
+                  aria-label="Loading productivity insight"
+                />
+              ) : (
+                <div className="text-xl font-bold text-md-on-surface tracking-tight truncate">
+                  {productiveMetric.value}
+                </div>
+              )}
               <div className="text-xs font-medium text-md-on-surface-variant">
                 {productiveMetric.title}
               </div>
@@ -169,9 +212,16 @@ export const StatisticsView: React.FC = () => {
               <Coffee className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
-                {totalCoffeeCups}
-              </div>
+              {isStatsHydrating ? (
+                <div
+                  className="h-7 w-12 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
+                  aria-label="Loading total coffee cups"
+                />
+              ) : (
+                <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
+                  {totalCoffeeCups}
+                </div>
+              )}
               <div className="text-xs font-medium text-md-on-surface-variant">
                 {totalCoffeeCups === 1 ? 'Total Cup' : 'Total Cups'}
               </div>
@@ -184,9 +234,16 @@ export const StatisticsView: React.FC = () => {
               <Calendar className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
-                {periodType === 'day' ? totalCoffeeCups : coffeeDailyAverage.toFixed(1)}
-              </div>
+              {isStatsHydrating ? (
+                <div
+                  className="h-7 w-14 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
+                  aria-label="Loading coffee average"
+                />
+              ) : (
+                <div className="text-2xl font-extrabold text-md-on-surface tracking-tight truncate">
+                  {periodType === 'day' ? totalCoffeeCups : coffeeDailyAverage.toFixed(1)}
+                </div>
+              )}
               <div className="text-xs font-medium text-md-on-surface-variant">
                 {periodType === 'day' ? 'Cups Logged' : 'Average Cups / Day'}
               </div>
@@ -199,9 +256,16 @@ export const StatisticsView: React.FC = () => {
               <Award className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="text-xl font-bold text-md-on-surface tracking-tight truncate">
-                {coffeePeakMetric.value}
-              </div>
+              {isStatsHydrating ? (
+                <div
+                  className="h-6 w-24 rounded-lg bg-md-surface-container-highest animate-pulse my-0.5"
+                  aria-label="Loading coffee peak insight"
+                />
+              ) : (
+                <div className="text-xl font-bold text-md-on-surface tracking-tight truncate">
+                  {coffeePeakMetric.value}
+                </div>
+              )}
               <div className="text-xs font-medium text-md-on-surface-variant">
                 {coffeePeakMetric.title}
               </div>
@@ -218,11 +282,22 @@ export const StatisticsView: React.FC = () => {
             <h3 className="text-base font-bold text-md-on-surface">Tag Distribution</h3>
           </div>
           <span className="text-xs text-md-on-surface-variant">
-            {tagDistribution.length} tag{tagDistribution.length === 1 ? '' : 's'} in period
+            {isStatsHydrating
+              ? 'Syncing...'
+              : `${tagDistribution.length} tag${tagDistribution.length === 1 ? '' : 's'} in period`}
           </span>
         </div>
 
-        {tagDistribution.length === 0 ? (
+        {isStatsHydrating ? (
+          <div
+            className="flex flex-col items-center justify-center gap-3 py-8 animate-pulse"
+            aria-busy="true"
+            aria-label="Loading tag distribution"
+          >
+            <div className="w-28 h-28 rounded-full border-8 border-md-surface-container-highest" />
+            <div className="h-3 w-40 rounded-full bg-md-surface-container-highest" />
+          </div>
+        ) : tagDistribution.length === 0 ? (
           <div className="text-center py-8 text-xs text-md-outline">
             No tagged sessions found for this time period.
           </div>

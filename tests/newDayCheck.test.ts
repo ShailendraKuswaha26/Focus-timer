@@ -522,4 +522,132 @@ describe('New Day Check Utilities', () => {
       expect(loaded.currentCycle).toBe(1);
     });
   });
+
+  describe('resolveNewDaySessionTimestamp', () => {
+    const sampleSessions = [
+      {
+        id: 's-1',
+        sessionType: 'WORK' as const,
+        durationSeconds: 1500,
+        completedAt: '2026-03-10T09:00:00.000Z',
+        tagId: null,
+      },
+      {
+        id: 's-2',
+        sessionType: 'WORK' as const,
+        durationSeconds: 1500,
+        completedAt: '2026-03-10T14:30:00.000Z',
+        tagId: null,
+      },
+    ];
+
+    it('treats convexSessions === undefined and null as unresolved when lastCloudSessionCompletedAt is undefined', async () => {
+      const { resolveNewDaySessionTimestamp } = await import(
+        '../src/context/timer/useTimerNewDayReset'
+      );
+
+      expect(
+        resolveNewDaySessionTimestamp({
+          sessions: [],
+          convexSessions: undefined,
+          lastCloudSessionCompletedAt: undefined,
+          isConvexConfigured: true,
+          isAuthenticated: true,
+        })
+      ).toEqual({
+        hasResolvedSessionTimestamp: false,
+        effectiveLastSessionTimeMs: null,
+      });
+
+      expect(
+        resolveNewDaySessionTimestamp({
+          sessions: [],
+          convexSessions: null,
+          lastCloudSessionCompletedAt: undefined,
+          isConvexConfigured: true,
+          isAuthenticated: true,
+        })
+      ).toEqual({
+        hasResolvedSessionTimestamp: false,
+        effectiveLastSessionTimeMs: null,
+      });
+    });
+
+    it('resolves valid, null, and malformed lastCloudSessionCompletedAt when convexSessions is not yet loaded', async () => {
+      const { resolveNewDaySessionTimestamp } = await import(
+        '../src/context/timer/useTimerNewDayReset'
+      );
+
+      expect(
+        resolveNewDaySessionTimestamp({
+          sessions: [],
+          convexSessions: undefined,
+          lastCloudSessionCompletedAt: '2026-03-10T11:30:00.000Z',
+          isConvexConfigured: true,
+          isAuthenticated: true,
+        })
+      ).toEqual({
+        hasResolvedSessionTimestamp: true,
+        effectiveLastSessionTimeMs: Date.parse('2026-03-10T11:30:00.000Z'),
+      });
+
+      expect(
+        resolveNewDaySessionTimestamp({
+          sessions: [],
+          convexSessions: undefined,
+          lastCloudSessionCompletedAt: null,
+          isConvexConfigured: true,
+          isAuthenticated: true,
+        })
+      ).toEqual({
+        hasResolvedSessionTimestamp: true,
+        effectiveLastSessionTimeMs: null,
+      });
+
+      expect(
+        resolveNewDaySessionTimestamp({
+          sessions: [],
+          convexSessions: undefined,
+          lastCloudSessionCompletedAt: 'not-a-valid-date',
+          isConvexConfigured: true,
+          isAuthenticated: true,
+        })
+      ).toEqual({
+        hasResolvedSessionTimestamp: true,
+        effectiveLastSessionTimeMs: null,
+      });
+    });
+
+    it('uses loaded sessions array when convexSessions is an array or when unauthenticated', async () => {
+      const { resolveNewDaySessionTimestamp } = await import(
+        '../src/context/timer/useTimerNewDayReset'
+      );
+
+      expect(
+        resolveNewDaySessionTimestamp({
+          sessions: sampleSessions,
+          convexSessions: sampleSessions,
+          lastCloudSessionCompletedAt: '2026-03-09T00:00:00.000Z',
+          isConvexConfigured: true,
+          isAuthenticated: true,
+        })
+      ).toEqual({
+        hasResolvedSessionTimestamp: true,
+        effectiveLastSessionTimeMs: Date.parse('2026-03-10T14:30:00.000Z'),
+      });
+
+      expect(
+        resolveNewDaySessionTimestamp({
+          sessions: sampleSessions,
+          convexSessions: undefined,
+          lastCloudSessionCompletedAt: undefined,
+          isConvexConfigured: true,
+          isAuthenticated: false,
+        })
+      ).toEqual({
+        hasResolvedSessionTimestamp: false,
+        effectiveLastSessionTimeMs: Date.parse('2026-03-10T14:30:00.000Z'),
+      });
+    });
+  });
 });

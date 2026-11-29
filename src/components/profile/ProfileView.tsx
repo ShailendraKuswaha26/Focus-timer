@@ -13,6 +13,11 @@ export const ProfileView: React.FC = () => {
     auth,
     isAuthenticated,
     isLoggingOut,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    isCloudWriteBlocked,
+    cloudSnapshot,
+    convexSync,
     loginWithGoogle,
     logout,
     syncWithCloud,
@@ -27,6 +32,25 @@ export const ProfileView: React.FC = () => {
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const hasCachedCloudProfile = isExpectingCloudSession && Boolean(cloudSnapshot?.profile);
+  const isProfileSkeleton = isCloudWriteBlocked && !hasCachedCloudProfile;
+  const isTagsSkeleton = isCloudWriteBlocked && !cloudSnapshot?.tags;
+
+  const isCloudSessionsPending =
+    isExpectingCloudSession &&
+    isAuthenticated &&
+    convexSync.convexSessions === undefined;
+  const isCloudCoffeePending =
+    isExpectingCloudSession &&
+    isAuthenticated &&
+    convexSync.convexCoffee === undefined;
+
+  const isSessionsLoading = isCloudWriteBlocked || isCloudSessionsPending;
+  const isCoffeeLoading = isCloudWriteBlocked || isCloudCoffeePending;
+  const isHistoryLoading = isSessionsLoading || isCoffeeLoading;
+  const isOfflineHistoryUnavailable =
+    (isCloudWriteBlocked || isCloudSessionsPending || isCloudCoffeePending) &&
+    !convexSync.isConvexConnected;
 
   return (
     <div className="w-full max-w-3xl mx-auto py-6 px-4 flex flex-col gap-6">
@@ -40,12 +64,21 @@ export const ProfileView: React.FC = () => {
         sessions={sessions}
         tags={tags}
         isAuthenticated={isAuthenticated}
+        hasCachedCloudProfile={hasCachedCloudProfile}
+        isHydrating={isCloudWriteBlocked}
+        isProfileSkeleton={isProfileSkeleton}
+        isTagsSkeleton={isTagsSkeleton}
+        isSessionsLoading={isSessionsLoading}
+        isOfflineUnavailable={isOfflineHistoryUnavailable}
         userEmail={auth.user?.email || profile.email}
       />
 
       <CloudSyncCard
         auth={{ ...auth, isAuthenticated }}
         isLoggingOut={isLoggingOut}
+        isHydrating={isCloudUserHydrating}
+        isExpectingCloudSession={isExpectingCloudSession}
+        isOfflineUnavailable={isOfflineHistoryUnavailable}
         loginWithGoogle={loginWithGoogle}
         logout={logout}
         syncWithCloud={syncWithCloud}
@@ -55,6 +88,8 @@ export const ProfileView: React.FC = () => {
         exportBackup={exportBackup}
         statusMessage={statusMessage}
         errorMessage={errorMessage}
+        isDisabled={isHistoryLoading}
+        isOfflineUnavailable={isOfflineHistoryUnavailable}
       />
 
       <DangerZoneCard
@@ -63,6 +98,9 @@ export const ProfileView: React.FC = () => {
         coffeeCups={coffeeCups}
         profile={profile}
         isAuthenticated={isAuthenticated}
+        isHydrating={isCloudWriteBlocked}
+        isHistoryLoading={isHistoryLoading}
+        isOfflineUnavailable={isOfflineHistoryUnavailable}
         resetAllData={resetAllData}
         onStatusMessage={setStatusMessage}
         onErrorMessage={setErrorMessage}

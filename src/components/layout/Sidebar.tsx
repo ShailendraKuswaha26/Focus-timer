@@ -15,7 +15,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const { currentView, setCurrentView } = useNavigation();
-  const { profile, auth, isAuthenticated } = useAuthProfile();
+  const {
+    profile,
+    auth,
+    isAuthenticated,
+    isExpectingCloudSession,
+    isCloudUserHydrating,
+    cloudSnapshot,
+  } = useAuthProfile();
+  const hasCachedCloudProfile = isExpectingCloudSession && Boolean(cloudSnapshot?.profile);
+  const isProfileSkeleton = isCloudUserHydrating && !hasCachedCloudProfile;
 
   // Navigation items without the duplicate timer item; the top title routes home
   const navItems = [
@@ -139,9 +148,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           >
             <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full relative">
-              {profile?.avatarEmoji ? (
+              {isProfileSkeleton ? (
+                <span
+                  className="w-7 h-7 rounded-full bg-md-surface-container-highest animate-pulse block"
+                  aria-hidden="true"
+                />
+              ) : profile?.avatarEmoji ? (
                 <span className="text-xl leading-none select-none">{profile.avatarEmoji}</span>
-              ) : (isAuthenticated && profile?.avatarUrl && profile.avatarUrl.startsWith('https://')) ? (
+              ) : ((isAuthenticated || hasCachedCloudProfile) && profile?.avatarUrl && profile.avatarUrl.startsWith('https://')) ? (
                 <img
                   src={profile.avatarUrl}
                   alt={profile?.displayName || 'Focus Practitioner'}
@@ -161,9 +175,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
             <div className="opacity-0 lg:group-hover:opacity-100 max-lg:opacity-100 transition-opacity duration-200 whitespace-nowrap overflow-hidden">
-              <span className="text-sm font-semibold text-md-on-surface truncate block">
-                {profile?.displayName || 'Focus Practitioner'}
-              </span>
+              {isProfileSkeleton ? (
+                <span
+                  className="h-4 w-24 rounded-full bg-md-surface-container-highest animate-pulse block"
+                  aria-hidden="true"
+                />
+              ) : (
+                <span className="text-sm font-semibold text-md-on-surface truncate block">
+                  {profile?.displayName || 'Focus Practitioner'}
+                </span>
+              )}
             </div>
           </button>
         </div>
