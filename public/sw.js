@@ -39,14 +39,38 @@ function resolveSameOriginUrl(rawUrl, fallbackPath = '/') {
   return fallback;
 }
 
-async function hasAnyFocusedVisibleClient() {
+function isMobileUserAgent() {
+  const nav = typeof self !== 'undefined' ? self.navigator : undefined;
+  if (!nav) return false;
+  if (nav.userAgentData && typeof nav.userAgentData.mobile === 'boolean') {
+    return nav.userAgentData.mobile;
+  }
+  const ua = nav.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+    return true;
+  }
+  if (/Macintosh/i.test(ua) && nav.maxTouchPoints && nav.maxTouchPoints > 1) {
+    return true;
+  }
+  return false;
+}
+
+async function shouldSilencePushForOpenClient() {
   try {
     const clientList = await self.clients.matchAll({
       type: 'window',
       includeUncontrolled: true,
     });
+    if (clientList.length === 0) return false;
+
+    // On desktop, any open tab plays the in-app Web Audio chime even when backgrounded,
+    // so silence the OS push banner to avoid competing system sounds.
+    if (!isMobileUserAgent()) {
+      return true;
+    }
+
     for (const client of clientList) {
-      // Require both visible AND focused so mobile lock-screen / split-screen states
+      // On mobile, require both visible AND focused so lock-screen / split-screen states
       // where visibilityState briefly stays 'visible' do not silently mute the OS alert.
       if (client.visibilityState === 'visible' && client.focused === true) {
         return true;
@@ -163,11 +187,11 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     (async () => {
-      // When the app is actively visible and focused on screen, the page plays the instant in-app
-      // Web Audio chime for timer completions. Keep the OS notification silent to prevent double-sound
+      // When an open desktop client (or focused visible mobile client) plays the instant in-app
+      // Web Audio chime for timer completions, keep the OS notification silent to prevent double-sound
       // while still satisfying browser userVisibleOnly requirements.
-      const focusedVisible = !isTestAlert && (await hasAnyFocusedVisibleClient());
-      const effectiveSilent = silent || focusedVisible;
+      const clientHandlesAudio = !isTestAlert && (await shouldSilencePushForOpenClient());
+      const effectiveSilent = silent || clientHandlesAudio;
 
       const options = {
         body,
