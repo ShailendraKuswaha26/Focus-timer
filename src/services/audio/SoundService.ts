@@ -3,8 +3,8 @@
  * Resilient to Safari 'interrupted' state, OS sleep/wake, Bluetooth output switches,
  * hung resume() promises, zombie 'running' contexts with frozen currentTime, and audio errors.
  */
-const STALE_RESUME_THRESHOLD_MS = 1500;
-const RESUME_TIMEOUT_MS = 1200;
+const STALE_RESUME_THRESHOLD_MS = 2000;
+const RESUME_TIMEOUT_MS = 800;
 const ZOMBIE_CLOCK_PROBE_MS = 120;
 const SCHEDULE_LOOKAHEAD_SEC = 0.015;
 
@@ -166,7 +166,7 @@ export class SoundService {
     this.activeNodes.clear();
   }
 
-  private scheduleTriad(ctx: AudioContext, clampedVol: number): void {
+  private scheduleTriad(ctx: AudioContext, clampedVol: number): boolean {
     try {
       this.stopActiveChime();
 
@@ -215,8 +215,10 @@ export class SoundService {
 
       this.lastObservedCurrentTime = ctx.currentTime;
       this.needsHealthCheck = false;
+      return true;
     } catch {
       // Never let Web Audio failures crash timer transitions
+      return false;
     }
   }
 
@@ -253,56 +255,68 @@ export class SoundService {
     }
   }
 
+  private tryRecycleAndSchedule(
+    clampedVol: number,
+    generation: number,
+    requestedAt: number
+  ): Promise<boolean> {
+    const fresh = this.recycleContext();
+    if (!fresh) return Promise.resolve(false);
+    if (fresh.state === 'running') {
+      return Promise.resolve(this.scheduleTriad(fresh, clampedVol));
+    }
+    if (this.isContextPaused(fresh)) {
+      return this.safeResume(fresh, 500).then((freshOk) => {
+        if (
+          freshOk &&
+          generation === this.playGeneration &&
+          this.audioCtx === fresh &&
+          fresh.state === 'running' &&
+          Date.now() - requestedAt <= STALE_RESUME_THRESHOLD_MS
+        ) {
+          return this.scheduleTriad(fresh, clampedVol);
+        }
+        return false;
+      });
+    }
+    return Promise.resolve(false);
+  }
+
   /**
    * Plays a gentle triple-tone completion chime (C5 - E5 - G5) via Web Audio API.
    * @param volume Volume scalar between 0.0 and 1.0
+   * @returns Promise resolving to true if the chime was scheduled on a running AudioContext, false otherwise
    */
-  playChime(volume: number = 0.8): void {
+  playChime(volume: number = 0.8): Promise<boolean> {
     const generation = ++this.playGeneration;
 
     if (typeof volume !== 'number' || !Number.isFinite(volume)) {
-      return;
+      return Promise.resolve(false);
     }
     const clampedVol = Math.max(0, Math.min(1, volume));
     if (clampedVol === 0) {
       this.stopActiveChime();
-      return;
+      return Promise.resolve(false);
     }
 
     const ctx = this.getAudioContext();
-    if (!ctx) return;
+    if (!ctx) return Promise.resolve(false);
 
     if (this.isContextPaused(ctx)) {
       const requestedAt = Date.now();
-      void this.safeResume(ctx, STALE_RESUME_THRESHOLD_MS).then((resumed) => {
-        if (generation !== this.playGeneration) return;
-        if (Date.now() - requestedAt > STALE_RESUME_THRESHOLD_MS) return;
+      return this.safeResume(ctx, RESUME_TIMEOUT_MS).then((resumed) => {
+        if (generation !== this.playGeneration) return false;
+        if (Date.now() - requestedAt > STALE_RESUME_THRESHOLD_MS) return false;
 
         if (resumed && this.audioCtx === ctx && ctx.state === 'running') {
-          this.scheduleTriad(ctx, clampedVol);
-          return;
+          return this.scheduleTriad(ctx, clampedVol);
         }
 
         // Wedged context (sleep/wake/Bluetooth route change): attempt one clean recreate
         if (this.audioCtx === ctx) {
-          const fresh = this.recycleContext();
-          if (!fresh) return;
-          if (fresh.state === 'running') {
-            this.scheduleTriad(fresh, clampedVol);
-          } else if (this.isContextPaused(fresh)) {
-            void this.safeResume(fresh, 500).then((freshOk) => {
-              if (
-                freshOk &&
-                generation === this.playGeneration &&
-                this.audioCtx === fresh &&
-                fresh.state === 'running' &&
-                Date.now() - requestedAt <= STALE_RESUME_THRESHOLD_MS
-              ) {
-                this.scheduleTriad(fresh, clampedVol);
-              }
-            });
-          }
+          return this.tryRecycleAndSchedule(clampedVol, generation, requestedAt);
         }
+        return false;
       });
     } else if (ctx.state === 'running') {
       // If wake/route-change flagged a health check and clock hasn't moved since markStaleForRecovery,
@@ -314,39 +328,28 @@ export class SoundService {
       ) {
         const t0 = ctx.currentTime;
         const requestedAt = Date.now();
-        setTimeout(() => {
-          if (generation !== this.playGeneration) return;
-          if (this.audioCtx !== ctx) return;
+        return new Promise<boolean>((resolve) => {
+          setTimeout(() => {
+            if (generation !== this.playGeneration || this.audioCtx !== ctx) {
+              resolve(false);
+              return;
+            }
 
-          if (ctx.state === 'running' && ctx.currentTime > t0) {
-            this.scheduleTriad(ctx, clampedVol);
-            return;
-          }
+            if (ctx.state === 'running' && ctx.currentTime > t0) {
+              resolve(this.scheduleTriad(ctx, clampedVol));
+              return;
+            }
 
-          // Zombie 'running' context with frozen clock: close & recreate
-          const fresh = this.recycleContext();
-          if (!fresh) return;
-          if (fresh.state === 'running') {
-            this.scheduleTriad(fresh, clampedVol);
-          } else if (this.isContextPaused(fresh)) {
-            void this.safeResume(fresh, 500).then((freshOk) => {
-              if (
-                freshOk &&
-                generation === this.playGeneration &&
-                this.audioCtx === fresh &&
-                fresh.state === 'running' &&
-                Date.now() - requestedAt <= STALE_RESUME_THRESHOLD_MS
-              ) {
-                this.scheduleTriad(fresh, clampedVol);
-              }
-            });
-          }
-        }, ZOMBIE_CLOCK_PROBE_MS);
-        return;
+            // Zombie 'running' context with frozen clock: close & recreate
+            void this.tryRecycleAndSchedule(clampedVol, generation, requestedAt).then(resolve);
+          }, ZOMBIE_CLOCK_PROBE_MS);
+        });
       }
 
-      this.scheduleTriad(ctx, clampedVol);
+      return Promise.resolve(this.scheduleTriad(ctx, clampedVol));
     }
+
+    return Promise.resolve(false);
   }
 }
 

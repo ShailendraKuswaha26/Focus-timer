@@ -5,6 +5,7 @@ import { SoundService } from '../../services/audio/SoundService';
 import { NotificationService } from '../../services/notification/NotificationService';
 import { getCompletionNotificationCopy } from '../../services/notification/notificationCopy';
 import { triggerCompletionConfetti } from '../../utils/confetti';
+import { isMobileDevice } from '../../utils/environment';
 
 export const CROSS_TAB_ALERT_CLAIM_KEY = 'pomodor_last_alert_run_v1';
 const CROSS_TAB_RUN_CLAIM_TTL_MS = 60_000;
@@ -92,6 +93,7 @@ export const useTimerAlerts = ({
       const isSilent = !currentSettings.soundEnabled;
       const isVisible =
         typeof document !== 'undefined' && document.visibilityState === 'visible';
+      const isDesktop = !isMobileDevice();
       const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
       const isAuth = isAuthenticatedRef ? isAuthenticatedRef.current : true;
       const isConnected = isConvexConnectedRef ? isConvexConnectedRef.current : true;
@@ -108,15 +110,14 @@ export const useTimerAlerts = ({
         notifications.getPushStatus() === 'active' &&
         isServerRegistered !== false;
 
-      const willProduceLocalAlert = isVisible
-        ? currentSettings.soundEnabled || (wantsNotification && !canDelegateToWebPush)
-        : !wantsNotification
-          ? currentSettings.soundEnabled
-          : !canDelegateToWebPush;
+      const willPlayLocalChime =
+        currentSettings.soundEnabled && (isVisible || isDesktop || !wantsNotification);
+      const willShowLocalNotification = wantsNotification && !canDelegateToWebPush;
+      const willProduceLocalAlert = willPlayLocalChime || willShowLocalNotification;
 
       // Cross-tab deduplication: prevent two open tabs from firing double chimes or double local alerts.
-      // If a hidden tab claimed first with audible=false (server push delegation), a visible tab is still
-      // allowed to upgrade the claim and play the instant in-app chime.
+      // If a hidden tab claimed first with audible=false (server push delegation), a visible or desktop tab
+      // is still allowed to upgrade the claim and play the instant in-app chime.
       const existingClaim = readCrossTabClaim();
       if (existingClaim) {
         const matchesSameRun =
@@ -145,7 +146,7 @@ export const useTimerAlerts = ({
         // Decision 2A: When the app is open and visible on screen, always play the instant
         // in-app Web Audio chime if sound is enabled (sw.js silences incoming Web Push while visible).
         if (currentSettings.soundEnabled) {
-          sound.playChime(currentSettings.soundVolume);
+          void sound.playChime(currentSettings.soundVolume);
         }
 
         // If the user wants OS notifications and server Web Push isn't active on this device,
@@ -159,7 +160,33 @@ export const useTimerAlerts = ({
         return;
       }
 
-      // App is backgrounded / hidden / screen locked
+      // App is backgrounded / hidden / screen locked.
+      // On desktop, macOS web notification banners often have no sound or don't play the app chime,
+      // so play the in-app Web Audio chime even when the tab is hidden.
+      if (isDesktop && currentSettings.soundEnabled) {
+        if (wantsNotification) {
+          if (canDelegateToWebPush) {
+            void sound.playChime(currentSettings.soundVolume);
+            return;
+          }
+
+          const { title, body } = getCompletionNotificationCopy(completedSessionType);
+          void sound
+            .playChime(currentSettings.soundVolume)
+            .catch(() => false)
+            .then((played) =>
+              notifications.notify(title, body, false, currentRunId, {
+                silent: Boolean(played) || isSilent,
+              })
+            )
+            .catch(() => false);
+          return;
+        }
+
+        void sound.playChime(currentSettings.soundVolume);
+        return;
+      }
+
       if (wantsNotification) {
         if (canDelegateToWebPush) {
           // Server Web Push is verified active & connected — let Convex deliver the single OS alert.
@@ -176,11 +203,11 @@ export const useTimerAlerts = ({
           .then((sent) => {
             const latest = settingsRef.current;
             if (!sent && latest.soundEnabled) {
-              sound.playChime(latest.soundVolume);
+              void sound.playChime(latest.soundVolume);
             }
           });
       } else if (currentSettings.soundEnabled) {
-        sound.playChime(currentSettings.soundVolume);
+        void sound.playChime(currentSettings.soundVolume);
       }
     },
     [

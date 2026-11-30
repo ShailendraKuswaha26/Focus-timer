@@ -606,7 +606,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     activeTagId,
   ]);
 
-  // Re-arm audio context on visibility return while running
+  // Keep AudioContext unlocked on user gestures and recover after sleep/wake, focus return, or audio device switches
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     let gestureArmed = false;
@@ -617,7 +617,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (settingsRef.current.soundEnabled) sound.prepareForPlayback();
     };
     const armUnlockGesture = () => {
-      if (gestureArmed || statusRef.current !== 'RUNNING' || !settingsRef.current.soundEnabled) {
+      if (gestureArmed || !settingsRef.current.soundEnabled) {
         return;
       }
       gestureArmed = true;
@@ -630,11 +630,23 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         armUnlockGesture();
       }
     };
+    const handleRouteOrFocusRecovery = () => {
+      sound.markStaleForRecovery();
+      armUnlockGesture();
+    };
 
-    if (status === 'RUNNING' && settings.soundEnabled) armUnlockGesture();
+    if (settings.soundEnabled) armUnlockGesture();
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleRouteOrFocusRecovery);
+    window.addEventListener('pageshow', handleRouteOrFocusRecovery);
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    mediaDevices?.addEventListener?.('devicechange', handleRouteOrFocusRecovery);
+
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleRouteOrFocusRecovery);
+      window.removeEventListener('pageshow', handleRouteOrFocusRecovery);
+      mediaDevices?.removeEventListener?.('devicechange', handleRouteOrFocusRecovery);
       if (gestureArmed) {
         window.removeEventListener('pointerdown', handleUnlockGesture);
         window.removeEventListener('keydown', handleUnlockGesture);
