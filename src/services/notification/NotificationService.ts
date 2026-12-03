@@ -63,6 +63,9 @@ export class NotificationService {
   private controllerChangeHandler: (() => void) | null = null;
   private swMessageHandler: ((event: MessageEvent) => void) | null = null;
   private visibilityChangeHandler: (() => void) | null = null;
+  private loadHandler: (() => void) | null = null;
+  private deferredSwTimer: ReturnType<typeof setTimeout> | null = null;
+  private deferredSwIdleId: number | null = null;
 
   private emitResyncRequested(): void {
     if (this.pushSyncInFlight) {
@@ -78,8 +81,11 @@ export class NotificationService {
     }
   }
 
-  constructor() {
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  private registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      return Promise.resolve(null);
+    }
+    if (!this.swRegistrationPromise) {
       this.swRegistrationPromise = navigator.serviceWorker
         .register('/sw.js', { updateViaCache: 'none' })
         .then((reg) => {
@@ -90,6 +96,45 @@ export class NotificationService {
           this.swRegistrationPromise = null;
           return null;
         });
+    }
+    return this.swRegistrationPromise;
+  }
+
+  private scheduleDeferredRegistration(): void {
+    const startRegistration = () => {
+      this.deferredSwTimer = null;
+      this.deferredSwIdleId = null;
+      void this.registerServiceWorker();
+    };
+
+    const scheduleIdle = () => {
+      const win = window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        this.deferredSwIdleId = win.requestIdleCallback(startRegistration, { timeout: 3000 });
+      } else {
+        this.deferredSwTimer = setTimeout(startRegistration, 1000);
+      }
+    };
+
+    if (typeof document !== 'undefined' && document.readyState === 'complete') {
+      scheduleIdle();
+    } else {
+      this.loadHandler = () => {
+        this.loadHandler = null;
+        scheduleIdle();
+      };
+      window.addEventListener('load', this.loadHandler, { once: true });
+    }
+  }
+
+  constructor() {
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      // Defer background SW registration until after initial page load so /sw.js
+      // does not compete with critical JS/CSS/font resources. Calls to
+      // getActiveRegistration() still trigger immediate registration on demand.
+      this.scheduleDeferredRegistration();
 
       navigator.serviceWorker.ready
         .then((reg) => {
@@ -127,6 +172,22 @@ export class NotificationService {
   }
 
   destroy(): void {
+    if (typeof window !== 'undefined') {
+      if (this.loadHandler) {
+        window.removeEventListener('load', this.loadHandler);
+        this.loadHandler = null;
+      }
+      if (this.deferredSwIdleId !== null) {
+        const win = window as unknown as { cancelIdleCallback?: (id: number) => void };
+        win.cancelIdleCallback?.(this.deferredSwIdleId);
+        this.deferredSwIdleId = null;
+      }
+    }
+    if (this.deferredSwTimer !== null) {
+      clearTimeout(this.deferredSwTimer);
+      this.deferredSwTimer = null;
+    }
+
     const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
     if (sw && typeof sw.removeEventListener === 'function') {
       if (this.controllerChangeHandler) {
@@ -229,19 +290,7 @@ export class NotificationService {
         return existing;
       }
 
-      if (!this.swRegistrationPromise) {
-        this.swRegistrationPromise = navigator.serviceWorker
-          .register('/sw.js', { updateViaCache: 'none' })
-          .then((reg) => {
-            this.cachedRegistration = reg;
-            return reg;
-          })
-          .catch(() => {
-            this.swRegistrationPromise = null;
-            return null;
-          });
-      }
-      const reg = await this.swRegistrationPromise;
+      const reg = await this.registerServiceWorker();
       if (reg?.active && reg.active.state !== 'redundant') {
         this.cachedRegistration = reg;
         return reg;
