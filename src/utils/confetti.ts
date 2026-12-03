@@ -5,7 +5,7 @@
 export function triggerCompletionConfetti(): void {
   void import('canvas-confetti')
     .then(({ default: confetti }) => {
-      confetti({
+      return confetti({
         particleCount: 70,
         spread: 60,
         origin: { y: 0.7 },

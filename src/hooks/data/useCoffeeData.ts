@@ -7,6 +7,7 @@ import { markGuestDataModified } from '../../services/sync/offlineOutbox';
 
 interface UseCoffeeDataParams {
   isAuthenticated: boolean;
+  isLoggingOut?: boolean;
   isAdoptionPaused?: boolean;
   isExpectingCloudSession?: boolean;
   convexSync: ReturnType<typeof useAuthProfile>['convexSync'];
@@ -14,6 +15,7 @@ interface UseCoffeeDataParams {
 
 export function useCoffeeData({
   isAuthenticated,
+  isLoggingOut = false,
   isExpectingCloudSession = false,
   convexSync,
 }: UseCoffeeDataParams) {
@@ -26,9 +28,25 @@ export function useCoffeeData({
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
   const hasLoadedGuestRef = useRef<boolean>(false);
 
+  // Clear in-memory guest coffee cups on sign-out/session-expiry BEFORE the lazy-load
+  // effect evaluates so pre-sign-in localStorage data can never overwrite [].
+  useEffect(() => {
+    const wasAuth = wasAuthenticatedRef.current;
+    wasAuthenticatedRef.current = isAuthenticated;
+    if (wasAuth && !isAuthenticated) {
+      hasLoadedGuestRef.current = true;
+      setGuestCoffeeCups([]);
+    }
+  }, [isAuthenticated]);
+
   // Lazy-load guest coffee cups from localStorage only when actually in guest mode
   useEffect(() => {
-    if (isCloudMode || isExpectingCloudSession || hasLoadedGuestRef.current) {
+    if (
+      isCloudMode ||
+      isExpectingCloudSession ||
+      isLoggingOut ||
+      hasLoadedGuestRef.current
+    ) {
       return;
     }
     let cancelled = false;
@@ -41,17 +59,7 @@ export function useCoffeeData({
     return () => {
       cancelled = true;
     };
-  }, [isCloudMode, isExpectingCloudSession]);
-
-  // Clear in-memory guest coffee cups on sign-out so pre-sign-in data never reappears
-  useEffect(() => {
-    const wasAuth = wasAuthenticatedRef.current;
-    wasAuthenticatedRef.current = isAuthenticated;
-    if (wasAuth && !isAuthenticated) {
-      hasLoadedGuestRef.current = true;
-      setGuestCoffeeCups([]);
-    }
-  }, [isAuthenticated]);
+  }, [isCloudMode, isExpectingCloudSession, isLoggingOut]);
 
   const coffeeCups = useMemo<CoffeeCup[]>(() => {
     if (isCloudMode) {

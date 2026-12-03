@@ -6,6 +6,7 @@ import { markGuestDataModified } from '../../services/sync/offlineOutbox';
 
 interface UseSessionsDataParams {
   isAuthenticated: boolean;
+  isLoggingOut?: boolean;
   isAdoptionPaused?: boolean;
   isExpectingCloudSession?: boolean;
   convexSync: ReturnType<typeof useAuthProfile>['convexSync'];
@@ -13,6 +14,7 @@ interface UseSessionsDataParams {
 
 export function useSessionsData({
   isAuthenticated,
+  isLoggingOut = false,
   isExpectingCloudSession = false,
   convexSync,
 }: UseSessionsDataParams) {
@@ -25,9 +27,25 @@ export function useSessionsData({
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
   const hasLoadedGuestRef = useRef<boolean>(false);
 
+  // Clear in-memory guest sessions on sign-out/session-expiry BEFORE the lazy-load
+  // effect evaluates so pre-sign-in localStorage data can never overwrite [].
+  useEffect(() => {
+    const wasAuth = wasAuthenticatedRef.current;
+    wasAuthenticatedRef.current = isAuthenticated;
+    if (wasAuth && !isAuthenticated) {
+      hasLoadedGuestRef.current = true;
+      setGuestSessions([]);
+    }
+  }, [isAuthenticated]);
+
   // Lazy-load guest sessions from localStorage only when actually in guest mode
   useEffect(() => {
-    if (isCloudMode || isExpectingCloudSession || hasLoadedGuestRef.current) {
+    if (
+      isCloudMode ||
+      isExpectingCloudSession ||
+      isLoggingOut ||
+      hasLoadedGuestRef.current
+    ) {
       return;
     }
     let cancelled = false;
@@ -40,17 +58,7 @@ export function useSessionsData({
     return () => {
       cancelled = true;
     };
-  }, [isCloudMode, isExpectingCloudSession]);
-
-  // Clear in-memory guest sessions on sign-out so pre-sign-in data never reappears
-  useEffect(() => {
-    const wasAuth = wasAuthenticatedRef.current;
-    wasAuthenticatedRef.current = isAuthenticated;
-    if (wasAuth && !isAuthenticated) {
-      hasLoadedGuestRef.current = true;
-      setGuestSessions([]);
-    }
-  }, [isAuthenticated]);
+  }, [isCloudMode, isExpectingCloudSession, isLoggingOut]);
 
   // When signed in, Convex query is the direct source of truth.
   const sessions = useMemo<CompletedSession[]>(() => {

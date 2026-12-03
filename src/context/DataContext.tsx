@@ -69,6 +69,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     recordSession,
   } = useSessionsData({
     isAuthenticated,
+    isLoggingOut,
     isAdoptionPaused: isSyncGateActive,
     isExpectingCloudSession,
     convexSync,
@@ -81,6 +82,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     removeCoffeeCup,
   } = useCoffeeData({
     isAuthenticated,
+    isLoggingOut,
     isAdoptionPaused: isSyncGateActive,
     isExpectingCloudSession,
     convexSync,

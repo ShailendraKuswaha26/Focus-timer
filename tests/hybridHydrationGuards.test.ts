@@ -202,7 +202,7 @@ describe('resolveCoffeeShortcutAction', () => {
 });
 
 describe('Lazy sync & cloud write-block guard helpers', () => {
-  it('skips history queries on timer view for returning cloud users', () => {
+  it('skips history and VAPID queries on timer view for returning cloud users with notifications off', () => {
     expect(
       computeLazySyncLoadFlags({
         isAuthenticated: true,
@@ -210,11 +210,14 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
         currentView: 'timer',
         hasRequestedSessions: false,
         hasRequestedCoffee: false,
+        hasRequestedVapidKey: false,
+        notificationsEnabled: false,
       })
     ).toEqual({
       needsMigrationHistory: false,
       loadSessions: false,
       loadCoffee: false,
+      loadVapidPublicKey: false,
     });
   });
 
@@ -231,6 +234,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: false,
       loadSessions: false,
       loadCoffee: true,
+      loadVapidPublicKey: false,
     });
 
     expect(
@@ -245,6 +249,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: false,
       loadSessions: true,
       loadCoffee: false,
+      loadVapidPublicKey: false,
     });
 
     expect(
@@ -259,6 +264,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: false,
       loadSessions: true,
       loadCoffee: true,
+      loadVapidPublicKey: false,
     });
   });
 
@@ -275,6 +281,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: true,
       loadSessions: true,
       loadCoffee: true,
+      loadVapidPublicKey: false,
     });
 
     expect(
@@ -289,7 +296,62 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: true,
       loadSessions: true,
       loadCoffee: true,
+      loadVapidPublicKey: false,
     });
+  });
+
+  it('enables loadVapidPublicKey when notifications are on or Settings is visited, stays latched after leaving Settings, and resets on sign-out', () => {
+    // Enabled immediately on timer view when notifications are enabled
+    expect(
+      computeLazySyncLoadFlags({
+        isAuthenticated: true,
+        localOwner: 'user:u1',
+        currentView: 'timer',
+        hasRequestedSessions: false,
+        hasRequestedCoffee: false,
+        hasRequestedVapidKey: false,
+        notificationsEnabled: true,
+      }).loadVapidPublicKey
+    ).toBe(true);
+
+    // Enabled when visiting Settings even if notifications are off
+    expect(
+      computeLazySyncLoadFlags({
+        isAuthenticated: true,
+        localOwner: 'user:u1',
+        currentView: 'settings',
+        hasRequestedSessions: false,
+        hasRequestedCoffee: false,
+        hasRequestedVapidKey: false,
+        notificationsEnabled: false,
+      }).loadVapidPublicKey
+    ).toBe(true);
+
+    // Stays latched after leaving Settings back to timer view
+    expect(
+      computeLazySyncLoadFlags({
+        isAuthenticated: true,
+        localOwner: 'user:u1',
+        currentView: 'timer',
+        hasRequestedSessions: false,
+        hasRequestedCoffee: false,
+        hasRequestedVapidKey: true,
+        notificationsEnabled: false,
+      }).loadVapidPublicKey
+    ).toBe(true);
+
+    // Resets to false after sign-out clears hasRequestedVapidKey
+    expect(
+      computeLazySyncLoadFlags({
+        isAuthenticated: false,
+        localOwner: null,
+        currentView: 'timer',
+        hasRequestedSessions: false,
+        hasRequestedCoffee: false,
+        hasRequestedVapidKey: false,
+        notificationsEnabled: false,
+      }).loadVapidPublicKey
+    ).toBe(false);
   });
 
   it('keeps writes blocked after hydration timeout when auth or cloud user doc is unresolved', () => {

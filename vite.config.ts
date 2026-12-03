@@ -30,29 +30,36 @@ function convexPreconnectPlugin(mode: string, env: ConvexUrlEnv): Plugin {
 }
 
 function fontPreloadPlugin(): Plugin {
+  let base = '/';
+
   return {
     name: 'font-preload',
+    configResolved(config) {
+      base = config.base.endsWith('/') ? config.base : `${config.base}/`;
+    },
     transformIndexHtml: {
       order: 'post',
       handler(_html, ctx) {
         if (!ctx.bundle) return [];
-        const base = '/';
         return Object.values(ctx.bundle)
           .filter(
             (item) => item.type === 'asset' && item.fileName.endsWith('.woff2')
           )
           .sort((a, b) => a.fileName.localeCompare(b.fileName))
-          .map((asset) => ({
-            tag: 'link',
-            attrs: {
-              rel: 'preload',
-              href: `${base}${asset.fileName}`,
-              as: 'font',
-              type: 'font/woff2',
-              crossorigin: '',
-            },
-            injectTo: 'head' as const,
-          }));
+          .map((asset) => {
+            const normalizedFileName = asset.fileName.replace(/^\/+/, '');
+            return {
+              tag: 'link',
+              attrs: {
+                rel: 'preload',
+                href: `${base}${normalizedFileName}`,
+                as: 'font',
+                type: 'font/woff2',
+                crossorigin: '',
+              },
+              injectTo: 'head' as const,
+            };
+          });
       },
     },
   };

@@ -66,6 +66,7 @@ export class NotificationService {
   private loadHandler: (() => void) | null = null;
   private deferredSwTimer: ReturnType<typeof setTimeout> | null = null;
   private deferredSwIdleId: number | null = null;
+  private destroyed = false;
 
   private emitResyncRequested(): void {
     if (this.pushSyncInFlight) {
@@ -82,6 +83,9 @@ export class NotificationService {
   }
 
   private registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+    if (this.destroyed) {
+      return Promise.resolve(null);
+    }
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
       return Promise.resolve(null);
     }
@@ -104,10 +108,12 @@ export class NotificationService {
     const startRegistration = () => {
       this.deferredSwTimer = null;
       this.deferredSwIdleId = null;
+      if (this.destroyed) return;
       void this.registerServiceWorker();
     };
 
     const scheduleIdle = () => {
+      if (this.destroyed) return;
       const win = window as unknown as {
         requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       };
@@ -118,7 +124,11 @@ export class NotificationService {
       }
     };
 
-    if (typeof document !== 'undefined' && document.readyState === 'complete') {
+    if (
+      typeof document === 'undefined' ||
+      document.readyState === 'complete' ||
+      typeof window.addEventListener !== 'function'
+    ) {
       scheduleIdle();
     } else {
       this.loadHandler = () => {
@@ -172,9 +182,12 @@ export class NotificationService {
   }
 
   destroy(): void {
+    this.destroyed = true;
     if (typeof window !== 'undefined') {
       if (this.loadHandler) {
-        window.removeEventListener('load', this.loadHandler);
+        if (typeof window.removeEventListener === 'function') {
+          window.removeEventListener('load', this.loadHandler);
+        }
         this.loadHandler = null;
       }
       if (this.deferredSwIdleId !== null) {
@@ -278,6 +291,7 @@ export class NotificationService {
   }
 
   private async getActiveRegistration(timeoutMs = 2500): Promise<ServiceWorkerRegistration | null> {
+    if (this.destroyed) return null;
     if (this.cachedRegistration?.active && this.cachedRegistration.active.state !== 'redundant') {
       return this.cachedRegistration;
     }

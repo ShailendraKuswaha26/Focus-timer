@@ -138,10 +138,13 @@ export function computeLazySyncLoadFlags(params: {
   currentView: string;
   hasRequestedSessions: boolean;
   hasRequestedCoffee: boolean;
+  hasRequestedVapidKey?: boolean;
+  notificationsEnabled?: boolean;
 }): {
   needsMigrationHistory: boolean;
   loadSessions: boolean;
   loadCoffee: boolean;
+  loadVapidPublicKey: boolean;
 } {
   const needsMigrationHistory =
     params.isAuthenticated &&
@@ -161,10 +164,16 @@ export function computeLazySyncLoadFlags(params: {
     params.currentView === 'stats' ||
     params.currentView === 'profile';
 
+  const loadVapidPublicKey =
+    Boolean(params.hasRequestedVapidKey) ||
+    Boolean(params.notificationsEnabled) ||
+    params.currentView === 'settings';
+
   return {
     needsMigrationHistory,
     loadSessions,
     loadCoffee,
+    loadVapidPublicKey,
   };
 }
 
@@ -231,6 +240,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const { currentView } = useNavigation();
   const [hasRequestedSessions, setHasRequestedSessions] = useState<boolean>(false);
   const [hasRequestedCoffee, setHasRequestedCoffee] = useState<boolean>(false);
+  const [hasRequestedVapidKey, setHasRequestedVapidKey] = useState<boolean>(false);
 
   const isAuthenticated =
     !isLoggingOut && isConvexAuthAuthenticated && !isConvexAuthLoading;
@@ -242,29 +252,34 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (currentView === 'coffee' || currentView === 'stats' || currentView === 'profile') {
       setHasRequestedCoffee(true);
     }
-  }, [currentView]);
+    if (currentView === 'settings' || Boolean(localSettings.notificationsEnabled)) {
+      setHasRequestedVapidKey(true);
+    }
+  }, [currentView, localSettings.notificationsEnabled]);
 
   useEffect(() => {
     if (!isAuthenticated && !isConvexAuthLoading) {
       setHasRequestedSessions(false);
       setHasRequestedCoffee(false);
+      setHasRequestedVapidKey(false);
     }
   }, [isAuthenticated, isConvexAuthLoading]);
 
   const localOwnerForSync = isAuthenticated ? getLocalDataOwner() : null;
-  const { loadSessions, loadCoffee } = computeLazySyncLoadFlags({
+  const { loadSessions, loadCoffee, loadVapidPublicKey } = computeLazySyncLoadFlags({
     isAuthenticated,
     localOwner: localOwnerForSync,
     currentView,
     hasRequestedSessions,
     hasRequestedCoffee,
+    hasRequestedVapidKey,
+    notificationsEnabled: Boolean(localSettings.notificationsEnabled),
   });
 
   const convexSync = useConvexSync(isAuthenticated, {
     loadSessions,
     loadCoffee,
-    loadVapidPublicKey:
-      Boolean(localSettings.notificationsEnabled) || currentView === 'settings',
+    loadVapidPublicKey,
   });
   const {
     isConvexConfigured,
