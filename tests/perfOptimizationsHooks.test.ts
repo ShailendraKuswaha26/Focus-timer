@@ -69,52 +69,97 @@ const baseConvexSync = {
   },
 } as unknown as Parameters<typeof useSessionsData>[0]['convexSync'];
 
-describe('BUG-1 regression: useSessionsData guest lazy-load & sign-out/session-expiry race', () => {
-  const staleSession: CompletedSession = {
-    id: 'stale-s1',
-    tagId: null,
-    sessionType: 'WORK',
-    durationSeconds: 1500,
-    completedAt: '2026-04-01T10:00:00.000Z',
-  };
+const staleSession: CompletedSession = {
+  id: 'stale-s1',
+  tagId: null,
+  sessionType: 'WORK',
+  durationSeconds: 1500,
+  completedAt: '2026-04-01T10:00:00.000Z',
+};
+const cloudSession: CompletedSession = {
+  id: 'cloud-s1',
+  tagId: null,
+  sessionType: 'WORK',
+  durationSeconds: 1500,
+  completedAt: '2026-04-02T10:00:00.000Z',
+};
+const staleCup: CoffeeCup = {
+  id: 'stale-c1',
+  date: '2026-04-01',
+  tagId: null,
+  createdAt: '2026-04-01T08:00:00.000Z',
+};
+const cloudCup: CoffeeCup = {
+  id: 'cloud-c1',
+  date: '2026-04-02',
+  tagId: null,
+  createdAt: '2026-04-02T08:00:00.000Z',
+};
+
+describe.each([
+  {
+    name: 'useSessionsData',
+    useTargetHook: useSessionsData as (
+      props: Parameters<typeof useSessionsData>[0]
+    ) => { items: unknown[] },
+    selectItems: (res: ReturnType<typeof useSessionsData>) => res.sessions,
+    getMock: () => mockSessionsGetAll,
+    staleItem: staleSession,
+    cloudItem: cloudSession,
+    cloudField: 'convexSessions' as const,
+  },
+  {
+    name: 'useCoffeeData',
+    useTargetHook: useCoffeeData as (
+      props: Parameters<typeof useCoffeeData>[0]
+    ) => { items: unknown[] },
+    selectItems: (res: ReturnType<typeof useCoffeeData>) => res.coffeeCups,
+    getMock: () => mockCoffeeGetAll,
+    staleItem: staleCup,
+    cloudItem: cloudCup,
+    cloudField: 'convexCoffee' as const,
+  },
+])('$name guest lazy-load & sign-out/session-expiry guards', ({
+  useTargetHook,
+  selectItems,
+  getMock,
+  staleItem,
+  cloudItem,
+  cloudField,
+}) => {
+  const getItems = (res: unknown) =>
+    selectItems(res as never);
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSessionsGetAll.mockResolvedValue([staleSession]);
+    getMock().mockResolvedValue([staleItem] as never);
   });
 
-  it('skips sessionRepository.getAll() on cloud mount', async () => {
-    const cloudSession: CompletedSession = {
-      id: 'cloud-s1',
-      tagId: null,
-      sessionType: 'WORK',
-      durationSeconds: 1500,
-      completedAt: '2026-04-02T10:00:00.000Z',
-    };
-    const hook = renderHook(useSessionsData, {
+  it('skips localStorage getAll() on cloud mount', async () => {
+    const hook = renderHook(useTargetHook, {
       isAuthenticated: true,
       isLoggingOut: false,
       isExpectingCloudSession: true,
       convexSync: {
         ...baseConvexSync,
-        convexSessions: [cloudSession],
+        [cloudField]: [cloudItem],
       } as typeof baseConvexSync,
     });
 
     await flushMicrotasks();
-    expect(mockSessionsGetAll).not.toHaveBeenCalled();
-    expect(hook.result.sessions).toEqual([cloudSession]);
+    expect(getMock()).not.toHaveBeenCalled();
+    expect(getItems(hook.result)).toEqual([cloudItem]);
     hook.unmount();
   });
 
   it('does NOT call getAll() or resurrect stale localStorage data on cloud mount -> logout', async () => {
-    const hook = renderHook(useSessionsData, {
+    const hook = renderHook(useTargetHook, {
       isAuthenticated: true,
       isLoggingOut: false,
       isExpectingCloudSession: true,
       convexSync: baseConvexSync,
     });
-    expect(mockSessionsGetAll).not.toHaveBeenCalled();
+    expect(getMock()).not.toHaveBeenCalled();
 
     // User clicks Logout: isLoggingOut flips true, isAuthenticated & isExpectingCloudSession flip false
     hook.rerender({
@@ -125,8 +170,8 @@ describe('BUG-1 regression: useSessionsData guest lazy-load & sign-out/session-e
     });
     await flushMicrotasks();
 
-    expect(mockSessionsGetAll).not.toHaveBeenCalled();
-    expect(hook.result.sessions).toEqual([]);
+    expect(getMock()).not.toHaveBeenCalled();
+    expect(getItems(hook.result)).toEqual([]);
 
     // Logout finishes: isLoggingOut returns to false
     hook.rerender({
@@ -137,19 +182,19 @@ describe('BUG-1 regression: useSessionsData guest lazy-load & sign-out/session-e
     });
     await flushMicrotasks();
 
-    expect(mockSessionsGetAll).not.toHaveBeenCalled();
-    expect(hook.result.sessions).toEqual([]);
+    expect(getMock()).not.toHaveBeenCalled();
+    expect(getItems(hook.result)).toEqual([]);
     hook.unmount();
   });
 
   it('does NOT call getAll() or resurrect stale localStorage data on cloud mount -> session expiry', async () => {
-    const hook = renderHook(useSessionsData, {
+    const hook = renderHook(useTargetHook, {
       isAuthenticated: true,
       isLoggingOut: false,
       isExpectingCloudSession: true,
       convexSync: baseConvexSync,
     });
-    expect(mockSessionsGetAll).not.toHaveBeenCalled();
+    expect(getMock()).not.toHaveBeenCalled();
 
     // Session expires without isLoggingOut: isAuthenticated & isExpectingCloudSession flip false
     hook.rerender({
@@ -160,21 +205,21 @@ describe('BUG-1 regression: useSessionsData guest lazy-load & sign-out/session-e
     });
     await flushMicrotasks();
 
-    expect(mockSessionsGetAll).not.toHaveBeenCalled();
-    expect(hook.result.sessions).toEqual([]);
+    expect(getMock()).not.toHaveBeenCalled();
+    expect(getItems(hook.result)).toEqual([]);
     hook.unmount();
   });
 
-  it('DOES load guest sessions on cold-start expired token (isExpectingCloudSession true -> false, never authenticated)', async () => {
-    const hook = renderHook(useSessionsData, {
+  it('loads guest data on cold-start expired token (isExpectingCloudSession true -> false, never authenticated)', async () => {
+    const hook = renderHook(useTargetHook, {
       isAuthenticated: false,
       isLoggingOut: false,
       isExpectingCloudSession: true,
       convexSync: baseConvexSync,
     });
     await flushMicrotasks();
-    expect(mockSessionsGetAll).not.toHaveBeenCalled();
-    expect(hook.result.sessions).toEqual([]);
+    expect(getMock()).not.toHaveBeenCalled();
+    expect(getItems(hook.result)).toEqual([]);
 
     // Cold-start auth settles unauthenticated
     hook.rerender({
@@ -185,129 +230,13 @@ describe('BUG-1 regression: useSessionsData guest lazy-load & sign-out/session-e
     });
     await flushMicrotasks();
 
-    expect(mockSessionsGetAll).toHaveBeenCalledTimes(1);
-    expect(hook.result.sessions).toEqual([staleSession]);
+    expect(getMock()).toHaveBeenCalledTimes(1);
+    expect(getItems(hook.result)).toEqual([staleItem]);
     hook.unmount();
   });
 });
 
-describe('BUG-1 regression: useCoffeeData guest lazy-load & sign-out/session-expiry race', () => {
-  const staleCup: CoffeeCup = {
-    id: 'stale-c1',
-    date: '2026-04-01',
-    tagId: null,
-    createdAt: '2026-04-01T08:00:00.000Z',
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockCoffeeGetAll.mockResolvedValue([staleCup]);
-  });
-
-  it('skips coffeeRepository.getAll() on cloud mount', async () => {
-    const cloudCup: CoffeeCup = {
-      id: 'cloud-c1',
-      date: '2026-04-02',
-      tagId: null,
-      createdAt: '2026-04-02T08:00:00.000Z',
-    };
-    const hook = renderHook(useCoffeeData, {
-      isAuthenticated: true,
-      isLoggingOut: false,
-      isExpectingCloudSession: true,
-      convexSync: {
-        ...baseConvexSync,
-        convexCoffee: [cloudCup],
-      } as typeof baseConvexSync,
-    });
-
-    await flushMicrotasks();
-    expect(mockCoffeeGetAll).not.toHaveBeenCalled();
-    expect(hook.result.coffeeCups).toEqual([cloudCup]);
-    hook.unmount();
-  });
-
-  it('does NOT call getAll() or resurrect stale localStorage data on cloud mount -> logout', async () => {
-    const hook = renderHook(useCoffeeData, {
-      isAuthenticated: true,
-      isLoggingOut: false,
-      isExpectingCloudSession: true,
-      convexSync: baseConvexSync,
-    });
-    expect(mockCoffeeGetAll).not.toHaveBeenCalled();
-
-    hook.rerender({
-      isAuthenticated: false,
-      isLoggingOut: true,
-      isExpectingCloudSession: false,
-      convexSync: baseConvexSync,
-    });
-    await flushMicrotasks();
-
-    expect(mockCoffeeGetAll).not.toHaveBeenCalled();
-    expect(hook.result.coffeeCups).toEqual([]);
-
-    hook.rerender({
-      isAuthenticated: false,
-      isLoggingOut: false,
-      isExpectingCloudSession: false,
-      convexSync: baseConvexSync,
-    });
-    await flushMicrotasks();
-
-    expect(mockCoffeeGetAll).not.toHaveBeenCalled();
-    expect(hook.result.coffeeCups).toEqual([]);
-    hook.unmount();
-  });
-
-  it('does NOT call getAll() or resurrect stale localStorage data on cloud mount -> session expiry', async () => {
-    const hook = renderHook(useCoffeeData, {
-      isAuthenticated: true,
-      isLoggingOut: false,
-      isExpectingCloudSession: true,
-      convexSync: baseConvexSync,
-    });
-    expect(mockCoffeeGetAll).not.toHaveBeenCalled();
-
-    hook.rerender({
-      isAuthenticated: false,
-      isLoggingOut: false,
-      isExpectingCloudSession: false,
-      convexSync: baseConvexSync,
-    });
-    await flushMicrotasks();
-
-    expect(mockCoffeeGetAll).not.toHaveBeenCalled();
-    expect(hook.result.coffeeCups).toEqual([]);
-    hook.unmount();
-  });
-
-  it('DOES load guest coffee cups on cold-start expired token (isExpectingCloudSession true -> false, never authenticated)', async () => {
-    const hook = renderHook(useCoffeeData, {
-      isAuthenticated: false,
-      isLoggingOut: false,
-      isExpectingCloudSession: true,
-      convexSync: baseConvexSync,
-    });
-    await flushMicrotasks();
-    expect(mockCoffeeGetAll).not.toHaveBeenCalled();
-    expect(hook.result.coffeeCups).toEqual([]);
-
-    hook.rerender({
-      isAuthenticated: false,
-      isLoggingOut: false,
-      isExpectingCloudSession: false,
-      convexSync: baseConvexSync,
-    });
-    await flushMicrotasks();
-
-    expect(mockCoffeeGetAll).toHaveBeenCalledTimes(1);
-    expect(hook.result.coffeeCups).toEqual([staleCup]);
-    hook.unmount();
-  });
-});
-
-describe('BUG-2 regression: usePushSubscriptionSync VAPID loading-window race', () => {
+describe('usePushSubscriptionSync VAPID key loading-window handling', () => {
   function createMockNotificationService() {
     let status: PushSubscriptionStatus = 'unsubscribed';
     const statusListeners = new Set<(s: PushSubscriptionStatus) => void>();

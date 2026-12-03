@@ -124,11 +124,7 @@ export class NotificationService {
       }
     };
 
-    if (
-      typeof document === 'undefined' ||
-      document.readyState === 'complete' ||
-      typeof window.addEventListener !== 'function'
-    ) {
+    if (typeof document === 'undefined' || document.readyState === 'complete') {
       scheduleIdle();
     } else {
       this.loadHandler = () => {
@@ -185,9 +181,7 @@ export class NotificationService {
     this.destroyed = true;
     if (typeof window !== 'undefined') {
       if (this.loadHandler) {
-        if (typeof window.removeEventListener === 'function') {
-          window.removeEventListener('load', this.loadHandler);
-        }
+        window.removeEventListener('load', this.loadHandler);
         this.loadHandler = null;
       }
       if (this.deferredSwIdleId !== null) {

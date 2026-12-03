@@ -29,7 +29,7 @@ function createNotFoundResponse(method: string): Response {
   });
 }
 
-export async function handleWorkerRequest(
+async function handleWorkerRequest(
   request: Request,
   env: WorkerEnv
 ): Promise<Response> {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import worker, { handleWorkerRequest, type WorkerEnv } from '../worker/index';
+import worker, { type WorkerEnv } from '../worker/index';
 
 function createMockEnv(handler: (req: Request) => Response | Promise<Response>): {
   env: WorkerEnv;
@@ -16,7 +16,7 @@ function createMockEnv(handler: (req: Request) => Response | Promise<Response>):
   };
 }
 
-describe('BUG-6 regression: Cloudflare Worker /assets/* 404 & SPA fallback handling', () => {
+describe('Cloudflare Worker /assets/* 404 & SPA fallback handling', () => {
   it('returns 404 Not Found with Cache-Control: no-store for missing /assets/* across all Sec-Fetch-Mode values', async () => {
     const modes: Array<string | undefined> = ['cors', 'no-cors', 'navigate', undefined];
 
@@ -38,7 +38,7 @@ describe('BUG-6 regression: Cloudflare Worker /assets/* 404 & SPA fallback handl
         headers,
       });
 
-      const res = await handleWorkerRequest(req, env);
+      const res = await worker.fetch(req, env);
       expect(res.status).toBe(404);
       expect(res.headers.get('Cache-Control')).toBe('no-store');
       expect(res.headers.get('Cache-Control')).not.toContain('immutable');
@@ -54,7 +54,7 @@ describe('BUG-6 regression: Cloudflare Worker /assets/* 404 & SPA fallback handl
     const encodedReq = new Request('https://focus.example.com/%61ssets/missing.js', {
       method: 'HEAD',
     });
-    const res = await handleWorkerRequest(encodedReq, env);
+    const res = await worker.fetch(encodedReq, env);
     expect(res.status).toBe(404);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(await res.text()).toBe('');
@@ -95,7 +95,7 @@ describe('BUG-6 regression: Cloudflare Worker /assets/* 404 & SPA fallback handl
       method: 'GET',
       headers: { 'Sec-Fetch-Mode': 'navigate' },
     });
-    const res = await handleWorkerRequest(req, env);
+    const res = await worker.fetch(req, env);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
@@ -107,7 +107,7 @@ describe('BUG-6 regression: Cloudflare Worker /assets/* 404 & SPA fallback handl
     const { env, fetchMock } = createMockEnv(() => new Response('should not be called'));
     const req = new Request('https://focus.example.com/settings', { method: 'POST' });
 
-    const res = await handleWorkerRequest(req, env);
+    const res = await worker.fetch(req, env);
     expect(res.status).toBe(404);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(fetchMock).not.toHaveBeenCalled();
