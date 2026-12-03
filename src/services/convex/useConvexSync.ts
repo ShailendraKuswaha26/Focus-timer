@@ -7,16 +7,22 @@ import { DEVICE_ID } from '../../context/timer/timerPersistence';
 export interface UseConvexSyncOptions {
   loadSessions?: boolean;
   loadCoffee?: boolean;
+  loadVapidPublicKey?: boolean;
 }
 
 export function useConvexSync(
   isAuthenticated: boolean,
   options: UseConvexSyncOptions = {}
 ) {
-  const { loadSessions = true, loadCoffee = true } = options;
+  const {
+    loadSessions = true,
+    loadCoffee = true,
+    loadVapidPublicKey = true,
+  } = options;
   const shouldQuery = isConvexConfigured && isAuthenticated;
   const shouldQuerySessions = shouldQuery && loadSessions;
   const shouldQueryCoffee = shouldQuery && loadCoffee;
+  const shouldQueryVapidKey = shouldQuery && loadVapidPublicKey;
   const connectionState = useConvexConnectionState();
   const isConvexConnected = isConvexConfigured && connectionState.isWebSocketConnected;
   const isConvexConnectedRef = useRef(isConvexConnected);
@@ -40,7 +46,7 @@ export function useConvexSync(
 
   const vapidPublicKey = useQuery(
     api.push.getVapidPublicKey,
-    shouldQuery ? {} : 'skip'
+    shouldQueryVapidKey ? {} : 'skip'
   );
 
   const devicePushStatus = useQuery(

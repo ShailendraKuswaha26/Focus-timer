@@ -12,6 +12,7 @@ const PUSH_RESYNC_TTL_MS = 15 * 60 * 1000;
 const SERVER_PRUNE_RECOVERY_COOLDOWN_MS = 30 * 1000;
 const UNSUB_RECONCILE_DEBOUNCE_MS = 1_500;
 const SYNC_ERROR_RETRY_DELAYS_MS = [3_000, 8_000, 20_000];
+const VAPID_KEY_LOAD_TIMEOUT_MS = 4_000;
 
 interface UsePushSubscriptionSyncParams {
   notificationService: NotificationService;
@@ -56,8 +57,71 @@ export function usePushSubscriptionSync({
   isServerRegisteredRef.current = isServerSubscriptionRegistered;
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryAttemptRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
 
   const isAuthOperational = isConvexConfigured && isAuthenticated;
+  const isAuthOperationalRef = useRef<boolean>(isAuthOperational);
+  isAuthOperationalRef.current = isAuthOperational;
+
+  const vapidPublicKeyRef = useRef<string | null | undefined>(vapidPublicKey);
+  vapidPublicKeyRef.current = vapidPublicKey;
+  const vapidWaitersRef = useRef<Set<(value: string | null | undefined) => void>>(new Set());
+
+  const resolveVapidWaiters = useCallback((value: string | null | undefined) => {
+    if (vapidWaitersRef.current.size === 0) return;
+    const waiters = Array.from(vapidWaitersRef.current);
+    vapidWaitersRef.current.clear();
+    for (const resolve of waiters) {
+      resolve(value);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (vapidPublicKey !== undefined) {
+      resolveVapidWaiters(vapidPublicKey);
+    }
+  }, [vapidPublicKey, resolveVapidWaiters]);
+
+  useEffect(() => {
+    if (!isAuthOperational || !notificationsEnabled || !isConvexConnected || isLoggingOutRef?.current) {
+      resolveVapidWaiters(undefined);
+    }
+  }, [isAuthOperational, notificationsEnabled, isConvexConnected, isLoggingOutRef, resolveVapidWaiters]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      resolveVapidWaiters(undefined);
+    };
+  }, [resolveVapidWaiters]);
+
+  const waitForVapidPublicKey = useCallback((): Promise<string | null | undefined> => {
+    if (!isMountedRef.current) {
+      return Promise.resolve(undefined);
+    }
+    if (vapidPublicKeyRef.current !== undefined) {
+      return Promise.resolve(vapidPublicKeyRef.current);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const onResolve = (value: string | null | undefined) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        vapidWaitersRef.current.delete(onResolve);
+        resolve(value);
+      };
+      vapidWaitersRef.current.add(onResolve);
+      timer = setTimeout(() => {
+        onResolve(vapidPublicKeyRef.current);
+      }, VAPID_KEY_LOAD_TIMEOUT_MS);
+    });
+  }, []);
 
   const clearScheduledRetry = useCallback(() => {
     if (retryTimeoutRef.current !== null) {
@@ -132,8 +196,41 @@ export function usePushSubscriptionSync({
         reason: 'Offline',
       };
     }
+
+    let resolvedVapidKey = vapidPublicKeyRef.current;
+    if (resolvedVapidKey === undefined) {
+      resolvedVapidKey = await waitForVapidPublicKey();
+      if (
+        !isMountedRef.current ||
+        !isAuthOperationalRef.current ||
+        isLoggingOutRef?.current ||
+        !isNotificationsEnabledLive()
+      ) {
+        retryAttemptRef.current = 0;
+        return {
+          ok: false,
+          status: 'unsubscribed' as PushSubscriptionStatus,
+          reason: 'Notifications disabled, unauthenticated, or logging out',
+        };
+      }
+      if (!isConvexConnectedRef.current) {
+        return {
+          ok: false,
+          status: 'error' as PushSubscriptionStatus,
+          reason: 'Offline',
+        };
+      }
+      if (resolvedVapidKey === undefined) {
+        return {
+          ok: false,
+          status: 'error' as PushSubscriptionStatus,
+          reason: 'VAPID public key still loading',
+        };
+      }
+    }
+
     const result = await notificationService.syncPushSubscription({
-      vapidPublicKey,
+      vapidPublicKey: resolvedVapidKey,
       deviceId: DEVICE_ID,
       registerFn: registerPushSubscription,
     });
@@ -143,7 +240,8 @@ export function usePushSubscriptionSync({
     } else if (
       result.status === 'error' &&
       retryTimeoutRef.current === null &&
-      isAuthOperational &&
+      isMountedRef.current &&
+      isAuthOperationalRef.current &&
       isConvexConnectedRef.current &&
       !isLoggingOutRef?.current &&
       isNotificationsEnabledLive() &&
@@ -161,10 +259,10 @@ export function usePushSubscriptionSync({
     clearScheduledRetry,
     isAuthOperational,
     notificationService,
-    vapidPublicKey,
     registerPushSubscription,
     isLoggingOutRef,
     isNotificationsEnabledLive,
+    waitForVapidPublicKey,
   ]);
   performSyncRef.current = performSync;
 

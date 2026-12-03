@@ -7,6 +7,7 @@ import { markGuestDataModified } from '../../services/sync/offlineOutbox';
 
 interface UseCoffeeDataParams {
   isAuthenticated: boolean;
+  isLoggingOut?: boolean;
   isAdoptionPaused?: boolean;
   isExpectingCloudSession?: boolean;
   convexSync: ReturnType<typeof useAuthProfile>['convexSync'];
@@ -14,6 +15,7 @@ interface UseCoffeeDataParams {
 
 export function useCoffeeData({
   isAuthenticated,
+  isLoggingOut = false,
   isExpectingCloudSession = false,
   convexSync,
 }: UseCoffeeDataParams) {
@@ -24,20 +26,40 @@ export function useCoffeeData({
 
   const [guestCoffeeCups, setGuestCoffeeCups] = useState<CoffeeCup[]>([]);
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  const hasLoadedGuestRef = useRef<boolean>(false);
 
-  // Initial load of guest coffee cups from localStorage
-  useEffect(() => {
-    coffeeRepository.getAll().then(setGuestCoffeeCups);
-  }, []);
-
-  // Clear in-memory guest coffee cups on sign-out so pre-sign-in data never reappears
+  // Clear in-memory guest coffee cups on sign-out/session-expiry BEFORE the lazy-load
+  // effect evaluates so pre-sign-in localStorage data can never overwrite [].
   useEffect(() => {
     const wasAuth = wasAuthenticatedRef.current;
     wasAuthenticatedRef.current = isAuthenticated;
     if (wasAuth && !isAuthenticated) {
+      hasLoadedGuestRef.current = true;
       setGuestCoffeeCups([]);
     }
   }, [isAuthenticated]);
+
+  // Lazy-load guest coffee cups from localStorage only when actually in guest mode
+  useEffect(() => {
+    if (
+      isCloudMode ||
+      isExpectingCloudSession ||
+      isLoggingOut ||
+      hasLoadedGuestRef.current
+    ) {
+      return;
+    }
+    let cancelled = false;
+    coffeeRepository.getAll().then((loaded) => {
+      if (!cancelled) {
+        hasLoadedGuestRef.current = true;
+        setGuestCoffeeCups(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudMode, isExpectingCloudSession, isLoggingOut]);
 
   const coffeeCups = useMemo<CoffeeCup[]>(() => {
     if (isCloudMode) {
