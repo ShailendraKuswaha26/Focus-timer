@@ -68,6 +68,31 @@ export default defineConfig(({ mode }) => {
       convexPreconnectPlugin(mode, env),
       fontPreloadPlugin(),
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-convex',
+                test: /node_modules[\\/](convex|@convex-dev)[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-icons',
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
     },
