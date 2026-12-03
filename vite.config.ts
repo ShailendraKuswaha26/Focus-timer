@@ -29,6 +29,35 @@ function convexPreconnectPlugin(mode: string, env: ConvexUrlEnv): Plugin {
   };
 }
 
+function fontPreloadPlugin(): Plugin {
+  return {
+    name: 'font-preload',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        if (!ctx.bundle) return [];
+        const base = '/';
+        return Object.values(ctx.bundle)
+          .filter(
+            (item) => item.type === 'asset' && item.fileName.endsWith('.woff2')
+          )
+          .sort((a, b) => a.fileName.localeCompare(b.fileName))
+          .map((asset) => ({
+            tag: 'link',
+            attrs: {
+              rel: 'preload',
+              href: `${base}${asset.fileName}`,
+              as: 'font',
+              type: 'font/woff2',
+              crossorigin: '',
+            },
+            injectTo: 'head' as const,
+          }));
+      },
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
@@ -37,6 +66,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       convexPreconnectPlugin(mode, env),
+      fontPreloadPlugin(),
     ],
     server: {
       port: 5173,
