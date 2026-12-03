@@ -23,17 +23,31 @@ export function useSessionsData({
 
   const [guestSessions, setGuestSessions] = useState<CompletedSession[]>([]);
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  const hasLoadedGuestRef = useRef<boolean>(false);
 
-  // Initial load of guest sessions from localStorage
+  // Lazy-load guest sessions from localStorage only when actually in guest mode
   useEffect(() => {
-    sessionRepository.getAll().then(setGuestSessions);
-  }, []);
+    if (isCloudMode || isExpectingCloudSession || hasLoadedGuestRef.current) {
+      return;
+    }
+    let cancelled = false;
+    sessionRepository.getAll().then((loaded) => {
+      if (!cancelled) {
+        hasLoadedGuestRef.current = true;
+        setGuestSessions(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudMode, isExpectingCloudSession]);
 
   // Clear in-memory guest sessions on sign-out so pre-sign-in data never reappears
   useEffect(() => {
     const wasAuth = wasAuthenticatedRef.current;
     wasAuthenticatedRef.current = isAuthenticated;
     if (wasAuth && !isAuthenticated) {
+      hasLoadedGuestRef.current = true;
       setGuestSessions([]);
     }
   }, [isAuthenticated]);

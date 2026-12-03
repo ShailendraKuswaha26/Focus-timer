@@ -263,6 +263,8 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const convexSync = useConvexSync(isAuthenticated, {
     loadSessions,
     loadCoffee,
+    loadVapidPublicKey:
+      Boolean(localSettings.notificationsEnabled) || currentView === 'settings',
   });
   const {
     isConvexConfigured,

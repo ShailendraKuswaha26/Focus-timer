@@ -24,17 +24,31 @@ export function useCoffeeData({
 
   const [guestCoffeeCups, setGuestCoffeeCups] = useState<CoffeeCup[]>([]);
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  const hasLoadedGuestRef = useRef<boolean>(false);
 
-  // Initial load of guest coffee cups from localStorage
+  // Lazy-load guest coffee cups from localStorage only when actually in guest mode
   useEffect(() => {
-    coffeeRepository.getAll().then(setGuestCoffeeCups);
-  }, []);
+    if (isCloudMode || isExpectingCloudSession || hasLoadedGuestRef.current) {
+      return;
+    }
+    let cancelled = false;
+    coffeeRepository.getAll().then((loaded) => {
+      if (!cancelled) {
+        hasLoadedGuestRef.current = true;
+        setGuestCoffeeCups(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudMode, isExpectingCloudSession]);
 
   // Clear in-memory guest coffee cups on sign-out so pre-sign-in data never reappears
   useEffect(() => {
     const wasAuth = wasAuthenticatedRef.current;
     wasAuthenticatedRef.current = isAuthenticated;
     if (wasAuth && !isAuthenticated) {
+      hasLoadedGuestRef.current = true;
       setGuestCoffeeCups([]);
     }
   }, [isAuthenticated]);
