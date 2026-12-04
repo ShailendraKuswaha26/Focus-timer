@@ -104,6 +104,12 @@ export function useTimerActions({
 
       const completedType = refs.sessionTypeRef.current;
       const currentRunId = refs.timerRunIdRef.current;
+      if (currentRunId) {
+        if (refs.locallyCompletedRunIdsRef.current.size > 20) {
+          refs.locallyCompletedRunIdsRef.current.clear();
+        }
+        refs.locallyCompletedRunIdsRef.current.add(currentRunId);
+      }
       const currentTotal = refs.totalSecondsRef.current;
       const currentCycleVal = refs.currentCycleRef.current;
       const currentTargetEnd = refs.targetEndTimeRef.current;
@@ -281,16 +287,25 @@ export function useTimerActions({
       wakeLockService.acquire();
     }
 
-    const duration = refs.remainingSecondsRef.current;
+    const wasPaused = refs.statusRef.current === 'PAUSED' && Boolean(refs.timerRunIdRef.current);
+    const expectedDuration = getDurationForType(refs.sessionTypeRef.current);
+    const totalDuration = wasPaused
+      ? refs.totalSecondsRef.current > 0
+        ? refs.totalSecondsRef.current
+        : expectedDuration
+      : expectedDuration;
+    const duration = wasPaused
+      ? Math.max(1, Math.min(totalDuration, refs.remainingSecondsRef.current))
+      : expectedDuration;
     const now = getServerAlignedNowMs();
     const calculatedTargetEnd = now + duration * 1000;
-    const wasPaused = refs.statusRef.current === 'PAUSED' && Boolean(refs.timerRunIdRef.current);
     const runId = wasPaused
       ? refs.timerRunIdRef.current!
       : `run-${now}-${Math.random().toString(36).substring(2, 7)}`;
 
     commitTimerSnapshot({
       status: 'RUNNING',
+      totalSeconds: totalDuration,
       remainingSeconds: duration,
       targetEndTime: calculatedTargetEnd,
       timerRunId: runId,
@@ -302,7 +317,7 @@ export function useTimerActions({
       void telemetryTracker.onSessionStarted({
         attemptId: runId,
         sessionType: refs.sessionTypeRef.current,
-        plannedDurationSeconds: refs.totalSecondsRef.current,
+        plannedDurationSeconds: totalDuration,
         cycleIndex: refs.currentCycleRef.current,
         tagId: refs.activeTagIdRef.current,
         autoStarted: false,
@@ -330,7 +345,7 @@ export function useTimerActions({
         sessionType: refs.sessionTypeRef.current,
         status: 'RUNNING',
         remainingSeconds: duration,
-        totalSeconds: refs.totalSecondsRef.current,
+        totalSeconds: totalDuration,
         targetEndTime: calculatedTargetEnd,
         currentCycle: refs.currentCycleRef.current,
         activeTagId: refs.activeTagIdRef.current,
@@ -339,7 +354,7 @@ export function useTimerActions({
       },
       true
     );
-  }, [refs, getServerAlignedNowMs, commitTimerSnapshot, sound, publishLocalTimerState]);
+  }, [refs, getDurationForType, getServerAlignedNowMs, commitTimerSnapshot, sound, publishLocalTimerState]);
 
   const pause = useCallback(() => {
     if (refs.statusRef.current !== 'RUNNING') return;

@@ -41,6 +41,7 @@ export interface TimerContextValue {
   remainingSeconds: number;
   totalSeconds: number;
   targetEndTime: number | null;
+  getServerAlignedNowMs: () => number;
   currentCycle: number;
   maxCycles: number;
   isTimerHydrating: boolean;
@@ -151,6 +152,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const wasExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
 
   const serverClockOffsetMsRef = useRef<number>(0);
+  const locallyCompletedRunIdsRef = useRef<Set<string>>(new Set());
   const wakeDeferredAtMsRef = useRef<number>(0);
   const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
   const lastHandledResetIdRef = useRef<number>(0);
@@ -173,6 +175,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       activeTagIdRef,
       prevActiveTagIdRef,
       serverClockOffsetMsRef,
+      locallyCompletedRunIdsRef,
       settingsRef,
       profileRef,
       handleCompleteRef,
@@ -479,6 +482,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isCachePreviewRef.current = false;
       const defaultDuration = Math.max(1, Math.round(DEFAULT_SETTINGS.workDurationMinutes * 60));
       serverClockOffsetMsRef.current = 0;
+      locallyCompletedRunIdsRef.current.clear();
       localUpdatedAtRef.current = 0;
       lastLocalActionWallMsRef.current = 0;
       wakeDeferredAtMsRef.current = 0;
@@ -535,6 +539,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       scope === 'factory-reset' ? (DEFAULT_TAGS[0]?.id ?? null) : activeTagIdRef.current;
 
     isCachePreviewRef.current = false;
+    locallyCompletedRunIdsRef.current.clear();
     localUpdatedAtRef.current = nowMs;
     commitTimerSnapshot({
       sessionType: 'WORK',
@@ -750,6 +755,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       remainingSeconds: exposedRemainingSeconds,
       totalSeconds: exposedTotalSeconds,
       targetEndTime,
+      getServerAlignedNowMs,
       currentCycle,
       maxCycles: settings.longBreakInterval,
       isTimerHydrating,
@@ -765,6 +771,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       exposedRemainingSeconds,
       exposedTotalSeconds,
       targetEndTime,
+      getServerAlignedNowMs,
       currentCycle,
       settings.longBreakInterval,
       isTimerHydrating,

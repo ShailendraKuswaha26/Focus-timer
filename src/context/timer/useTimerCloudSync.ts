@@ -41,6 +41,7 @@ export interface TimerSharedRefs {
   activeTagIdRef: React.MutableRefObject<string | null>;
   prevActiveTagIdRef: React.MutableRefObject<string | null>;
   serverClockOffsetMsRef: React.MutableRefObject<number>;
+  locallyCompletedRunIdsRef: React.MutableRefObject<Set<string>>;
   settingsRef: React.MutableRefObject<UserSettings>;
   profileRef: React.MutableRefObject<{ dailyGoalMinutes: number }>;
   handleCompleteRef: React.MutableRefObject<(silent?: boolean) => void>;
@@ -174,6 +175,7 @@ export const useTimerCloudSync = ({
 
   const recordServerClockSample = useCallback(
     (serverNowMs?: number) => {
+      if (!refs.isAuthenticatedRef.current) return;
       if (typeof serverNowMs !== 'number' || !Number.isFinite(serverNowMs)) return;
       const rawOffset = serverNowMs - Date.now();
       if (Math.abs(rawOffset) > 12 * 60 * 60 * 1000) return;
@@ -436,6 +438,25 @@ export const useTimerCloudSync = ({
         return;
       }
 
+      if (
+        remote.lastCompletedTimerRunId &&
+        refs.locallyCompletedRunIdsRef.current.has(remote.lastCompletedTimerRunId)
+      ) {
+        refs.locallyCompletedRunIdsRef.current.delete(remote.lastCompletedTimerRunId);
+      }
+
+      if (
+        remote.status === 'RUNNING' &&
+        remote.targetEndTime &&
+        remote.timerRunId &&
+        refs.locallyCompletedRunIdsRef.current.has(remote.timerRunId)
+      ) {
+        const expiredDiffMs = remote.targetEndTime - nowMs;
+        if (expiredDiffMs <= 5_000 && expiredDiffMs >= -900_000) {
+          return;
+        }
+      }
+
       const isServerCompletionOfCurrentRun = Boolean(
         refs.timerRunIdRef.current &&
           remote.lastCompletedTimerRunId === refs.timerRunIdRef.current
@@ -600,9 +621,14 @@ export const useTimerCloudSync = ({
 
       if (remote.status === 'RUNNING' && remote.targetEndTime) {
         const diffMs = remote.targetEndTime - now;
+        const resolvedTotalSeconds =
+          typeof remote.totalSeconds === 'number' &&
+          Number.isFinite(remote.totalSeconds) &&
+          remote.totalSeconds > 0
+            ? remote.totalSeconds
+            : getDurationForType(remote.sessionType);
         const rawDiffSec = Math.max(0, Math.ceil(diffMs / 1000));
-        const diffSec =
-          remote.totalSeconds > 0 ? Math.min(remote.totalSeconds, rawDiffSec) : rawDiffSec;
+        const diffSec = Math.min(resolvedTotalSeconds, rawDiffSec);
 
         if (diffMs < -900000) {
           const isFromPreviousDay =
@@ -619,7 +645,7 @@ export const useTimerCloudSync = ({
           sessionType: remote.sessionType,
           status: 'RUNNING',
           currentCycle: remote.currentCycle || 1,
-          totalSeconds: remote.totalSeconds,
+          totalSeconds: resolvedTotalSeconds,
           remainingSeconds: diffSec,
           targetEndTime: remote.targetEndTime,
           timerRunId: remote.timerRunId || null,
@@ -629,7 +655,7 @@ export const useTimerCloudSync = ({
           void telemetryTracker.onSessionStarted({
             attemptId: remote.timerRunId,
             sessionType: remote.sessionType,
-            plannedDurationSeconds: remote.totalSeconds,
+            plannedDurationSeconds: resolvedTotalSeconds,
             cycleIndex: remote.currentCycle || 1,
             tagId: remote.activeTagId ?? null,
             autoStarted: true,
@@ -650,16 +676,22 @@ export const useTimerCloudSync = ({
           return;
         }
 
-        const clampedPausedRemaining =
+        const resolvedTotalSeconds =
+          typeof remote.totalSeconds === 'number' &&
+          Number.isFinite(remote.totalSeconds) &&
           remote.totalSeconds > 0
-            ? Math.min(remote.totalSeconds, Math.max(0, remote.remainingSeconds))
-            : Math.max(0, remote.remainingSeconds);
+            ? remote.totalSeconds
+            : getDurationForType(remote.sessionType);
+        const clampedPausedRemaining = Math.min(
+          resolvedTotalSeconds,
+          Math.max(0, remote.remainingSeconds)
+        );
 
         commitTimerSnapshot({
           sessionType: remote.sessionType,
           status: 'PAUSED',
           currentCycle: remote.currentCycle || 1,
-          totalSeconds: remote.totalSeconds,
+          totalSeconds: resolvedTotalSeconds,
           remainingSeconds: clampedPausedRemaining,
           targetEndTime: null,
           timerRunId: remote.timerRunId || null,

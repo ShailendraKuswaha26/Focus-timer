@@ -143,7 +143,34 @@ export const start = mutation({
       return { ...existing, applied: true, serverNowMs: now };
     }
 
-    const baseTotal = args.totalSeconds ?? args.durationSeconds;
+    const userSettings = user.settings ?? DEFAULT_SETTINGS;
+    const configuredMinutes =
+      args.sessionType === "WORK"
+        ? userSettings.workDurationMinutes
+        : args.sessionType === "SHORT_BREAK"
+        ? userSettings.shortBreakDurationMinutes
+        : userSettings.longBreakDurationMinutes;
+    const configuredDurationSeconds = Math.max(1, Math.round(configuredMinutes * 60));
+
+    const isResumingPaused = Boolean(
+      existing &&
+        existing.status === "PAUSED" &&
+        existing.sessionType === args.sessionType &&
+        existing.timerRunId &&
+        existing.timerRunId === args.timerRunId
+    );
+
+    let baseTotal = isResumingPaused
+      ? existing!.totalSeconds
+      : (args.totalSeconds ?? args.durationSeconds);
+    if (
+      !isResumingPaused &&
+      args.remainingSeconds !== undefined &&
+      args.remainingSeconds <= configuredDurationSeconds &&
+      baseTotal > configuredDurationSeconds
+    ) {
+      baseTotal = configuredDurationSeconds;
+    }
     const remaining = Math.max(1, Math.min(baseTotal, args.remainingSeconds ?? args.durationSeconds));
     const total = Math.max(remaining, baseTotal);
 
