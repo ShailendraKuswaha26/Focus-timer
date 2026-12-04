@@ -360,19 +360,4 @@ describe("Topic 2 — Convex Timer Accuracy & Server-Authoritative Completion", 
     expect(resumedWork?.totalSeconds).toBe(1500);
     expect(resumedWork?.remainingSeconds).toBe(600);
   });
-
-  it("returns serverNowMs from api.timer.syncClock for authenticated users and rejects unauthenticated calls", async () => {
-    const t = createConvexTest();
-    const { asUser } = await createAuthenticatedTestUser(t);
-
-    const before = Date.now();
-    const res = await asUser.mutation(api.timer.syncClock, {});
-    const after = Date.now();
-
-    expect(typeof res.serverNowMs).toBe("number");
-    expect(res.serverNowMs).toBeGreaterThanOrEqual(before - 1000);
-    expect(res.serverNowMs).toBeLessThanOrEqual(after + 1000);
-
-    await expect(t.mutation(api.timer.syncClock, {})).rejects.toThrow();
-  });
 });

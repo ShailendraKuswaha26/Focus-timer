@@ -149,10 +149,6 @@ export const useTimerCloudSync = ({
   const pendingPublishRef = useRef<PendingPublishEntry | null>(null);
   const publishRetryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const publishRetryCountRef = useRef<number>(0);
-  const hasServerClockSampleRef = useRef<boolean>(false);
-  const lastClockSyncWallMsRef = useRef<number>(0);
-  const clockSyncInFlightRef = useRef<boolean>(false);
-  const CLOCK_SYNC_TTL_MS = 15 * 60 * 1000;
 
   const clearPublishRetry = useCallback(() => {
     if (publishRetryTimeoutRef.current !== null) {
@@ -178,63 +174,23 @@ export const useTimerCloudSync = ({
   }, [isConvexConfigured, refs]);
 
   const recordServerClockSample = useCallback(
-    (serverNowMs?: number, requestSentWallMs?: number) => {
+    (serverNowMs?: number) => {
       if (!refs.isAuthenticatedRef.current) return;
       if (typeof serverNowMs !== 'number' || !Number.isFinite(serverNowMs)) return;
-      const nowWall = Date.now();
-      const halfRtt =
-        typeof requestSentWallMs === 'number' &&
-        Number.isFinite(requestSentWallMs) &&
-        nowWall >= requestSentWallMs &&
-        nowWall - requestSentWallMs < 10_000
-          ? Math.round((nowWall - requestSentWallMs) / 2)
-          : 0;
-      const rawOffset = serverNowMs + halfRtt - nowWall;
+      const rawOffset = serverNowMs - Date.now();
       if (Math.abs(rawOffset) > 12 * 60 * 60 * 1000) return;
       const prev = refs.serverClockOffsetMsRef.current;
       refs.serverClockOffsetMsRef.current =
-        !hasServerClockSampleRef.current || Math.abs(rawOffset - prev) > 2000
+        prev === 0 || Math.abs(rawOffset - prev) > 2000
           ? rawOffset
           : Math.round(prev * 0.7 + rawOffset * 0.3);
-      hasServerClockSampleRef.current = true;
-      lastClockSyncWallMsRef.current = nowWall;
     },
     [refs]
   );
 
-  const syncClockIfNeeded = useCallback(() => {
-    const isFresh =
-      hasServerClockSampleRef.current &&
-      Date.now() - lastClockSyncWallMsRef.current < CLOCK_SYNC_TTL_MS;
-    if (
-      isFresh ||
-      clockSyncInFlightRef.current ||
-      !isOnlineAndConnected() ||
-      typeof convexTimerMutationsRef.current.syncClock !== 'function'
-    ) {
-      return;
-    }
-    clockSyncInFlightRef.current = true;
-    const sentAt = Date.now();
-    convexTimerMutationsRef.current
-      .syncClock({})
-      .then((res: any) => {
-        if (res && typeof res === 'object') {
-          recordServerClockSample(res.serverNowMs, sentAt);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        clockSyncInFlightRef.current = false;
-      });
-  }, [isOnlineAndConnected, recordServerClockSample, CLOCK_SYNC_TTL_MS]);
-
   useEffect(() => {
     if (!isAuthenticated && !isAuthLoading) {
       refs.serverClockOffsetMsRef.current = 0;
-      hasServerClockSampleRef.current = false;
-      lastClockSyncWallMsRef.current = 0;
-      clockSyncInFlightRef.current = false;
       hasReconciledSignInRef.current = false;
       acknowledgedRunIdsRef.current.clear();
       clearPendingPublish();
@@ -246,15 +202,9 @@ export const useTimerCloudSync = ({
   );
 
   const reconcileMutationResponse = useCallback(
-    (
-      res: any,
-      seq: number,
-      isUserAction: boolean,
-      dispatchActionWallMs: number,
-      requestSentWallMs?: number
-    ) => {
+    (res: any, seq: number, isUserAction: boolean, dispatchActionWallMs: number) => {
       if (!res || typeof res !== 'object') return;
-      recordServerClockSample(res.serverNowMs, requestSentWallMs);
+      recordServerClockSample(res.serverNowMs);
       const isLatestPublish = publishSeqRef.current === seq;
       const matchesLatestUserAction =
         isUserAction && refs.lastLocalActionWallMsRef.current === dispatchActionWallMs;
@@ -336,7 +286,6 @@ export const useTimerCloudSync = ({
         return false;
       }
 
-      const requestSentWallMs = Date.now();
       entry.inFlight = true;
       mutationPromise
         .then((res) => {
@@ -344,7 +293,7 @@ export const useTimerCloudSync = ({
           if (pendingPublishRef.current?.seq === seq) {
             clearPendingPublish();
           }
-          reconcileMutationResponse(res, seq, isUserAction, dispatchActionWallMs, requestSentWallMs);
+          reconcileMutationResponse(res, seq, isUserAction, dispatchActionWallMs);
         })
         .catch((err) => {
           entry.inFlight = false;
@@ -433,7 +382,6 @@ export const useTimerCloudSync = ({
 
       const currentStatus = refs.statusRef.current;
       if (currentStatus !== 'COMPLETED') {
-        const requestSentWallMs = Date.now();
         convexTimerMutationsRef.current
           .updateTag({
             tagId: nextTagId || undefined,
@@ -445,7 +393,7 @@ export const useTimerCloudSync = ({
           })
           .then((res: any) => {
             if (res && typeof res === 'object') {
-              recordServerClockSample(res.serverNowMs, requestSentWallMs);
+              recordServerClockSample(res.serverNowMs);
               if (typeof res.updatedAtMs === 'number') {
                 refs.localUpdatedAtRef.current = Math.max(
                   refs.localUpdatedAtRef.current,
@@ -891,14 +839,11 @@ export const useTimerCloudSync = ({
         (typeof document === 'undefined' || document.visibilityState === 'visible')
       ) {
         const runId = remote.timerRunId;
-        const requestSentWallMs = Date.now();
         acknowledgedRunIdsRef.current.add(runId);
         convexTimerMutationsRef.current
           .acknowledgeActive({ timerRunId: runId })
           .then((res: any) => {
-            if (res && typeof res === 'object') {
-              recordServerClockSample(res.serverNowMs, requestSentWallMs);
-            }
+            if (res && typeof res === 'object') recordServerClockSample(res.serverNowMs);
           })
           .catch(() => {
             acknowledgedRunIdsRef.current.delete(runId);
@@ -964,9 +909,6 @@ export const useTimerCloudSync = ({
       applyRemoteStateRef.current(toRemoteTimerState(remoteTimer), isServerCompletionOfCurrentRun);
     }
 
-    if (remoteTimer.status === 'RUNNING') {
-      syncClockIfNeeded();
-    }
     acknowledgeRemoteRunIfActive(remoteTimer);
   }, [
     remoteTimer,
@@ -979,7 +921,6 @@ export const useTimerCloudSync = ({
     clearPendingPublish,
     flushPendingLocalPublish,
     promoteLocalActiveTimerIfNewer,
-    syncClockIfNeeded,
     acknowledgeRemoteRunIfActive,
   ]);
 
@@ -987,7 +928,6 @@ export const useTimerCloudSync = ({
     const wasConnected = prevConnectedRef.current;
     prevConnectedRef.current = isConvexConnected;
     if (!wasConnected && isConvexConnected) {
-      hasServerClockSampleRef.current = false;
       if (flushPendingLocalPublish()) {
         return;
       }
@@ -995,19 +935,10 @@ export const useTimerCloudSync = ({
         const latestRemote = remoteTimerRef.current;
         if (!promoteLocalActiveTimerIfNewer(latestRemote) && latestRemote) {
           applyRemoteStateRef.current(toRemoteTimerState(latestRemote));
-          if (latestRemote.status === 'RUNNING') {
-            syncClockIfNeeded();
-          }
         }
       }
     }
-  }, [
-    isConvexConnected,
-    hasResolvedRemoteTimer,
-    flushPendingLocalPublish,
-    promoteLocalActiveTimerIfNewer,
-    syncClockIfNeeded,
-  ]);
+  }, [isConvexConnected, hasResolvedRemoteTimer, flushPendingLocalPublish, promoteLocalActiveTimerIfNewer]);
 
   useEffect(() => {
     if (!isConvexConfigured) return;
@@ -1038,9 +969,6 @@ export const useTimerCloudSync = ({
         applyRemoteStateRef.current(snapshot);
       }
 
-      if (latestRemote.status === 'RUNNING') {
-        syncClockIfNeeded();
-      }
       acknowledgeRemoteRunIfActive(latestRemote);
     };
 
@@ -1060,7 +988,6 @@ export const useTimerCloudSync = ({
     refs,
     getServerAlignedNowMs,
     flushPendingLocalPublish,
-    syncClockIfNeeded,
     acknowledgeRemoteRunIfActive,
   ]);
 

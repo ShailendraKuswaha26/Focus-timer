@@ -57,15 +57,6 @@ export const getActive = query({
   },
 });
 
-export const syncClock = mutation({
-  args: {},
-  returns: v.object({ serverNowMs: v.number() }),
-  handler: async (ctx) => {
-    await requireUser(ctx);
-    return { serverNowMs: Date.now() };
-  },
-});
-
 export const acknowledgeActive = mutation({
   args: { timerRunId: v.string() },
   handler: async (ctx, args) => {

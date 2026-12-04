@@ -16,7 +16,6 @@ export function useConvexTimer(isAuthenticated: boolean) {
   const resetTimerMutation = useMutation(api.timer.reset);
   const updateTagTimerMutation = useMutation(api.timer.updateTag);
   const acknowledgeActiveMutation = useMutation(api.timer.acknowledgeActive);
-  const syncClockMutation = useMutation(api.timer.syncClock);
 
   const mutations = useMemo(
     () => ({
@@ -25,7 +24,6 @@ export function useConvexTimer(isAuthenticated: boolean) {
       resetTimer: resetTimerMutation,
       updateTag: updateTagTimerMutation,
       acknowledgeActive: acknowledgeActiveMutation,
-      syncClock: syncClockMutation,
     }),
     [
       startTimerMutation,
@@ -33,7 +31,6 @@ export function useConvexTimer(isAuthenticated: boolean) {
       resetTimerMutation,
       updateTagTimerMutation,
       acknowledgeActiveMutation,
-      syncClockMutation,
     ]
   );
 
