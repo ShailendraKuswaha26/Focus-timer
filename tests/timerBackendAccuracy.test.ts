@@ -300,4 +300,79 @@ describe("Topic 2 — Convex Timer Accuracy & Server-Authoritative Completion", 
     );
     expect(cleaned?.status).toBe("IDLE");
   });
+
+  it("clamps stale totalSeconds on fresh break start while preserving paused resume totalSeconds (Issue #30)", async () => {
+    const t = createConvexTest();
+    const { asUser } = await createAuthenticatedTestUser(t, {
+      email: "donut@example.com",
+      sub: "google-sub-donut",
+      name: "Donut Tester",
+    });
+
+    await asUser.mutation(api.users.updateSettings, {
+      workDurationMinutes: 25,
+      shortBreakDurationMinutes: 5,
+      longBreakDurationMinutes: 15,
+    });
+
+    // Simulate a buggy client sending a stale 25m totalSeconds with a fresh 5m SHORT_BREAK
+    const startedBreak = await asUser.mutation(api.timer.start, {
+      sessionType: "SHORT_BREAK",
+      durationSeconds: 1500,
+      remainingSeconds: 300,
+      totalSeconds: 1500,
+      currentCycle: 1,
+      timerRunId: "break-stale-total-1",
+    });
+    expect(startedBreak?.applied).toBe(true);
+    expect(startedBreak?.totalSeconds).toBe(300);
+    expect(startedBreak?.remainingSeconds).toBe(300);
+
+    const activeBreak = await asUser.query(api.timer.getActive, {});
+    expect(activeBreak?.totalSeconds).toBe(300);
+    expect(activeBreak?.remainingSeconds).toBe(300);
+
+    // Resuming a PAUSED WORK timer after changing workDurationMinutes still preserves its original totalSeconds
+    await asUser.mutation(api.timer.start, {
+      sessionType: "WORK",
+      durationSeconds: 1500,
+      remainingSeconds: 1500,
+      totalSeconds: 1500,
+      currentCycle: 2,
+      timerRunId: "work-pause-resume-1",
+    });
+    await asUser.mutation(api.timer.pause, {
+      remainingSeconds: 600,
+      expectedTimerRunId: "work-pause-resume-1",
+    });
+    await asUser.mutation(api.users.updateSettings, {
+      workDurationMinutes: 15,
+    });
+    const resumedWork = await asUser.mutation(api.timer.start, {
+      sessionType: "WORK",
+      durationSeconds: 1500,
+      remainingSeconds: 600,
+      totalSeconds: 1500,
+      currentCycle: 2,
+      timerRunId: "work-pause-resume-1",
+    });
+    expect(resumedWork?.applied).toBe(true);
+    expect(resumedWork?.totalSeconds).toBe(1500);
+    expect(resumedWork?.remainingSeconds).toBe(600);
+  });
+
+  it("returns serverNowMs from api.timer.syncClock for authenticated users and rejects unauthenticated calls", async () => {
+    const t = createConvexTest();
+    const { asUser } = await createAuthenticatedTestUser(t);
+
+    const before = Date.now();
+    const res = await asUser.mutation(api.timer.syncClock, {});
+    const after = Date.now();
+
+    expect(typeof res.serverNowMs).toBe("number");
+    expect(res.serverNowMs).toBeGreaterThanOrEqual(before - 1000);
+    expect(res.serverNowMs).toBeLessThanOrEqual(after + 1000);
+
+    await expect(t.mutation(api.timer.syncClock, {})).rejects.toThrow();
+  });
 });

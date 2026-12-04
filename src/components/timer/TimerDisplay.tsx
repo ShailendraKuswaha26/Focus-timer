@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useMemo } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { SessionType, TimerStatus } from '../../types/timer';
 import { formatTime } from '../../utils/formatters';
 import { getAlphaColor, sanitizeHexColor } from '../../utils/colors';
@@ -59,6 +59,30 @@ function getWavyPath(
   return { path, length };
 }
 
+export function computeTimerProgressFraction(params: {
+  status: TimerStatus;
+  remainingSeconds: number;
+  totalSeconds: number;
+  targetEndTime: number | null;
+  nowMs: number;
+}): number {
+  const { status, remainingSeconds, totalSeconds, targetEndTime, nowMs } = params;
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return 0;
+  }
+  let rawFraction = 0;
+  if (status === 'RUNNING' && targetEndTime !== null) {
+    const remainingMs = Math.max(0, targetEndTime - nowMs);
+    rawFraction = remainingMs / (totalSeconds * 1000);
+  } else {
+    rawFraction = remainingSeconds / totalSeconds;
+  }
+  if (!Number.isFinite(rawFraction)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(1, rawFraction));
+}
+
 export const TimerDisplay: React.FC<TimerDisplayProps> = ({
   remainingSeconds,
   totalSeconds,
@@ -67,7 +91,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
   isSkeleton = false,
 }) => {
   const { activeTagId, activeTags } = useData();
-  const { targetEndTime } = useTimer();
+  const { targetEndTime, getServerAlignedNowMs } = useTimer();
 
   const currentTag = activeTags.find((t) => t.id === activeTagId);
   const tagColor = sanitizeHexColor(currentTag ? currentTag.color : '#6750A4', '#6750A4');
@@ -101,6 +125,9 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
   const phaseRef = useRef<number>(0);
   const morphRef = useRef<number>(status === 'RUNNING' ? 1 : 0);
 
+  const statusRef = useRef<TimerStatus>(status);
+  statusRef.current = status;
+
   const targetEndTimeRef = useRef<number | null>(targetEndTime);
   targetEndTimeRef.current = targetEndTime;
 
@@ -110,10 +137,52 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
   const remainingSecondsRef = useRef<number>(remainingSeconds);
   remainingSecondsRef.current = remainingSeconds;
 
+  const getServerAlignedNowMsRef = useRef<() => number>(getServerAlignedNowMs);
+  getServerAlignedNowMsRef.current = getServerAlignedNowMs;
+
   // Initial resting path: morphFactor = 0 (perfect geometric circle)
   const initial = useMemo(() => getWavyPath(center, baseRadius, 0, 0), [center, baseRadius]);
 
-  const initialFraction = totalSeconds > 0 ? remainingSeconds / totalSeconds : 0;
+  const applyArcToDom = useCallback(() => {
+    const { path, length } = getWavyPath(center, baseRadius, phaseRef.current, morphRef.current);
+
+    const currentFraction = computeTimerProgressFraction({
+      status: statusRef.current,
+      remainingSeconds: remainingSecondsRef.current,
+      totalSeconds: totalSecondsRef.current,
+      targetEndTime: targetEndTimeRef.current,
+      nowMs: getServerAlignedNowMsRef.current(),
+    });
+
+    if (trackPathRef.current) {
+      trackPathRef.current.setAttribute('d', path);
+    }
+    if (progressPathRef.current) {
+      progressPathRef.current.setAttribute('d', path);
+      progressPathRef.current.style.strokeDasharray = `${length} ${length}`;
+      if (currentFraction <= 0) {
+        progressPathRef.current.style.opacity = '0';
+        progressPathRef.current.style.strokeDashoffset = `${length}`;
+      } else {
+        progressPathRef.current.style.opacity = '1';
+        progressPathRef.current.style.strokeDashoffset = `${length - currentFraction * length}`;
+      }
+    }
+  }, [center, baseRadius]);
+
+  // Synchronously paint the exact arc whenever timer values change (including while IDLE or PAUSED)
+  useLayoutEffect(() => {
+    if (isSkeleton) return;
+    applyArcToDom();
+  }, [
+    isSkeleton,
+    status,
+    remainingSeconds,
+    totalSeconds,
+    targetEndTime,
+    sessionType,
+    applyArcToDom,
+  ]);
 
   // Smooth morphing transition and continuous countdown animation
   useEffect(() => {
@@ -141,25 +210,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
         morphRef.current = 0;
       }
 
-      const { path, length } = getWavyPath(center, baseRadius, phaseRef.current, morphRef.current);
-
-      // Continuous sub-second progress calculation down to the millisecond
-      let currentFraction = 0;
-      if (status === 'RUNNING' && targetEndTimeRef.current !== null && totalSecondsRef.current > 0) {
-        const remainingMs = Math.max(0, targetEndTimeRef.current - Date.now());
-        currentFraction = remainingMs / (totalSecondsRef.current * 1000);
-      } else if (totalSecondsRef.current > 0) {
-        currentFraction = remainingSecondsRef.current / totalSecondsRef.current;
-      }
-
-      if (trackPathRef.current) {
-        trackPathRef.current.setAttribute('d', path);
-      }
-      if (progressPathRef.current) {
-        progressPathRef.current.setAttribute('d', path);
-        progressPathRef.current.style.strokeDasharray = `${length} ${length}`;
-        progressPathRef.current.style.strokeDashoffset = `${length - currentFraction * length}`;
-      }
+      applyArcToDom();
 
       // Continue animating while running OR while smoothly transitioning back to circle
       if (status === 'RUNNING' || morphRef.current > 0.001) {
@@ -169,7 +220,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
 
     animationFrameId = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [status, center, baseRadius, isSkeleton]);
+  }, [status, isSkeleton, applyArcToDom]);
 
   if (isSkeleton) {
     return (
@@ -228,17 +279,13 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
             strokeLinejoin="round"
           />
 
-          {/* Animated Progress Arc */}
+          {/* Animated Progress Arc (strokeDasharray/strokeDashoffset/opacity owned imperatively by applyArcToDom) */}
           <path
             ref={progressPathRef}
             d={initial.path}
             stroke={sessionMeta.color}
             fill="transparent"
             strokeWidth={stroke}
-            strokeDasharray={`${initial.length} ${initial.length}`}
-            style={{
-              strokeDashoffset: initial.length - initialFraction * initial.length,
-            }}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
