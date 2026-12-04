@@ -3,7 +3,7 @@
 A fast, modern Pomodoro timer and caffeine tracker web app built with React 18, TypeScript, Tailwind CSS, and a real-time reactive backend. Engineered for frictionless flow state, zero-latency multi-device synchronization, and deep productivity insights.
 
 [![Version](https://img.shields.io/badge/version-3.1.0-blue.svg)](package.json)
-[![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-purple.svg)](LICENSE)
 [![Build & Tests](https://img.shields.io/badge/tests-passing-brightgreen.svg)](tests/)
 
 ---
@@ -133,4 +133,4 @@ npm run build
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-or-later).
