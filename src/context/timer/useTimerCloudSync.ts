@@ -179,6 +179,7 @@ export const useTimerCloudSync = ({
 
   const recordServerClockSample = useCallback(
     (serverNowMs?: number, requestSentWallMs?: number) => {
+      if (!refs.isAuthenticatedRef.current) return;
       if (typeof serverNowMs !== 'number' || !Number.isFinite(serverNowMs)) return;
       const nowWall = Date.now();
       const halfRtt =
@@ -503,7 +504,7 @@ export const useTimerCloudSync = ({
         refs.locallyCompletedRunIdsRef.current.has(remote.timerRunId)
       ) {
         const expiredDiffMs = remote.targetEndTime - nowMs;
-        if (expiredDiffMs <= 0 && expiredDiffMs >= -900000) {
+        if (expiredDiffMs <= 5_000 && expiredDiffMs >= -900_000) {
           return;
         }
       }
