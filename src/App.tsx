@@ -8,6 +8,7 @@ import {
   ViewErrorBoundary,
   createRetryableLazyView,
 } from './components/ui/ViewErrorBoundary';
+import { scheduleIdleWork, shouldPrefetchInBackground } from './utils/idleScheduler';
 
 const lazySecondaryViews = {
   coffee: createRetryableLazyView(() =>
@@ -27,6 +28,14 @@ const lazySecondaryViews = {
   ),
 } as const;
 
+const PREFETCH_VIEW_ORDER: ReadonlyArray<keyof typeof lazySecondaryViews> = [
+  'coffee',
+  'stats',
+  'tags',
+  'settings',
+  'profile',
+];
+
 const ViewLoadingFallback: React.FC = () => (
   <div
     className="w-full max-w-3xl mx-auto py-10 px-4 flex flex-col gap-4 animate-pulse"
@@ -44,6 +53,24 @@ const MainContent: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewRetryNonce, setViewRetryNonce] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
+
+  // Prefetch secondary view chunks in the background once the browser is idle
+  useEffect(() => {
+    if (!shouldPrefetchInBackground()) return;
+    let cancelled = false;
+    const cancelIdle = scheduleIdleWork(() => {
+      void (async () => {
+        for (const viewKey of PREFETCH_VIEW_ORDER) {
+          if (cancelled) return;
+          await lazySecondaryViews[viewKey].preload();
+        }
+      })();
+    });
+    return () => {
+      cancelled = true;
+      cancelIdle();
+    };
+  }, []);
 
   // Scroll to top when switching views on mobile
   useEffect(() => {

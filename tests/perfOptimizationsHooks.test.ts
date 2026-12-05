@@ -236,6 +236,53 @@ describe.each([
   });
 });
 
+describe('useCoffeeData todayCoffeeCups cloud split', () => {
+  it('serves convexCoffeeToday when full convexCoffee is not loaded yet and prefers convexCoffee once loaded', () => {
+    const todayCup: CoffeeCup = {
+      id: 'today-c1',
+      date: '2026-12-05',
+      tagId: 'work',
+      createdAt: '2026-12-05T08:00:00.000Z',
+    };
+    const historicalCup: CoffeeCup = {
+      id: 'hist-c1',
+      date: '2026-12-01',
+      tagId: null,
+      createdAt: '2026-12-01T08:00:00.000Z',
+    };
+
+    const hook = renderHook(useCoffeeData, {
+      isAuthenticated: true,
+      isLoggingOut: false,
+      isExpectingCloudSession: true,
+      convexSync: {
+        ...baseConvexSync,
+        convexCoffee: undefined,
+        convexCoffeeToday: [todayCup],
+      } as typeof baseConvexSync,
+    });
+
+    expect(hook.result.coffeeCups).toEqual([]);
+    expect(hook.result.todayCoffeeCups).toEqual([todayCup]);
+
+    // Once full history resolves (e.g. user visits Stats), todayCoffeeCups reads from convexCoffee
+    hook.rerender({
+      isAuthenticated: true,
+      isLoggingOut: false,
+      isExpectingCloudSession: true,
+      convexSync: {
+        ...baseConvexSync,
+        convexCoffee: [historicalCup, todayCup],
+        convexCoffeeToday: undefined,
+      } as typeof baseConvexSync,
+    });
+
+    expect(hook.result.coffeeCups).toEqual([historicalCup, todayCup]);
+    expect(hook.result.todayCoffeeCups).toEqual([historicalCup, todayCup]);
+    hook.unmount();
+  });
+});
+
 describe('usePushSubscriptionSync VAPID key loading-window handling', () => {
   function createMockNotificationService() {
     let status: PushSubscriptionStatus = 'unsubscribed';

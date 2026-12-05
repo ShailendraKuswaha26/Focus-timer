@@ -19,7 +19,12 @@ export function useCoffeeData({
   isExpectingCloudSession = false,
   convexSync,
 }: UseCoffeeDataParams) {
-  const { isConvexConfigured, convexCoffee, mutations: convexMutations } = convexSync;
+  const {
+    isConvexConfigured,
+    convexCoffee,
+    convexCoffeeToday,
+    mutations: convexMutations,
+  } = convexSync;
   const isCloudMode = isConvexConfigured && isAuthenticated;
   const isExpectingCloudSessionRef = useRef<boolean>(isExpectingCloudSession);
   isExpectingCloudSessionRef.current = isExpectingCloudSession;
@@ -67,6 +72,16 @@ export function useCoffeeData({
     }
     return guestCoffeeCups;
   }, [isCloudMode, convexCoffee, guestCoffeeCups]);
+
+  const todayCoffeeCups = useMemo<CoffeeCup[]>(() => {
+    if (isCloudMode) {
+      if (Array.isArray(convexCoffee)) {
+        return convexCoffee as CoffeeCup[];
+      }
+      return Array.isArray(convexCoffeeToday) ? (convexCoffeeToday as CoffeeCup[]) : [];
+    }
+    return guestCoffeeCups;
+  }, [isCloudMode, convexCoffee, convexCoffeeToday, guestCoffeeCups]);
 
   const addCoffeeCup = useCallback(
     async (tagId: string | null, dateStr?: string): Promise<CoffeeCup> => {
@@ -135,6 +150,7 @@ export function useCoffeeData({
 
   return {
     coffeeCups,
+    todayCoffeeCups,
     setCoffeeCups: setGuestCoffeeCups,
     addCoffeeCup,
     removeCoffeeCup,

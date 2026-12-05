@@ -49,7 +49,7 @@ export function resolveCoffeeShortcutAction(
 }
 
 export const CoffeeWorkspace: React.FC = () => {
-  const { coffeeCups, addCoffeeCup, removeCoffeeCup, activeTags, tags, activeTagId } = useData();
+  const { todayCoffeeCups, addCoffeeCup, removeCoffeeCup, activeTags, tags, activeTagId } = useData();
   const {
     isAuthenticated,
     isExpectingCloudSession,
@@ -60,11 +60,14 @@ export const CoffeeWorkspace: React.FC = () => {
   } = useAuthProfile();
   const [selectedTagId, setSelectedTagId] = useState<string | null>(activeTagId);
 
+  const hasCloudCoffeeForToday =
+    Array.isArray(convexSync.convexCoffee) ||
+    Array.isArray(convexSync.convexCoffeeToday);
   const isCoffeeCountLoading =
     isCloudUserHydrating ||
     (isExpectingCloudSession &&
       isAuthenticated &&
-      convexSync.convexCoffee === undefined &&
+      !hasCloudCoffeeForToday &&
       convexSync.isConvexConnected);
   const isCoffeeActionsDisabled = isCloudWriteBlocked || isCoffeeCountLoading;
   const isCoffeeTagSkeleton = isCloudUserHydrating && !cloudSnapshot?.tags;
@@ -85,10 +88,10 @@ export const CoffeeWorkspace: React.FC = () => {
 
   // Filter cups for today and sort chronologically ascending
   const cupsForDate = useMemo(() => {
-    return coffeeCups
+    return todayCoffeeCups
       .filter((c) => c.date === todayKey)
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-  }, [coffeeCups, todayKey]);
+  }, [todayCoffeeCups, todayKey]);
 
   const totalCount = cupsForDate.length;
 

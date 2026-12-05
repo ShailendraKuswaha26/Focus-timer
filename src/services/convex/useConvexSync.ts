@@ -2,11 +2,18 @@ import { useCallback, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useConvexConnectionState } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { isConvexConfigured } from './ConvexClient';
+import {
+  applyOptimisticAddCup,
+  applyOptimisticRemoveCup,
+  patchCoffeeQueries,
+} from './coffeeOptimistic';
 import { DEVICE_ID } from '../../context/timer/timerPersistence';
 
 export interface UseConvexSyncOptions {
   loadSessions?: boolean;
   loadCoffee?: boolean;
+  loadCoffeeToday?: boolean;
+  todayKey?: string;
   loadVapidPublicKey?: boolean;
 }
 
@@ -17,6 +24,8 @@ export function useConvexSync(
   const {
     loadSessions = true,
     loadCoffee = true,
+    loadCoffeeToday = false,
+    todayKey,
     loadVapidPublicKey = true,
   } = options;
   const shouldQuery = isConvexConfigured && isAuthenticated;
@@ -37,6 +46,18 @@ export function useConvexSync(
   const convexCoffee = useQuery(
     api.coffee.list,
     shouldQueryCoffee ? {} : 'skip'
+  );
+
+  // Use the lightweight today-only indexed query for the coffee logger until full history resolves
+  const shouldQueryCoffeeToday =
+    shouldQuery &&
+    loadCoffeeToday &&
+    Boolean(todayKey) &&
+    !Array.isArray(convexCoffee);
+
+  const convexCoffeeToday = useQuery(
+    api.coffee.list,
+    shouldQueryCoffeeToday ? { date: todayKey! } : 'skip'
   );
 
   const convexSessions = useQuery(
@@ -63,8 +84,26 @@ export function useConvexSync(
   const resetTagsMutation = useMutation(api.tags.resetToDefaults);
   const recordSessionMutation = useMutation(api.sessions.record);
   const clearSessionsMutation = useMutation(api.sessions.clear);
-  const addCupMutation = useMutation(api.coffee.addCup);
-  const removeCupMutation = useMutation(api.coffee.removeCup);
+  const rawAddCupMutation = useMutation(api.coffee.addCup);
+  const rawRemoveCupMutation = useMutation(api.coffee.removeCup);
+  const addCupMutation = useMemo(
+    () =>
+      rawAddCupMutation.withOptimisticUpdate((localStore, args) => {
+        patchCoffeeQueries(localStore, args.date, (current) =>
+          applyOptimisticAddCup(current, args)
+        );
+      }),
+    [rawAddCupMutation]
+  );
+  const removeCupMutation = useMemo(
+    () =>
+      rawRemoveCupMutation.withOptimisticUpdate((localStore, args) => {
+        patchCoffeeQueries(localStore, args.date, (current) =>
+          applyOptimisticRemoveCup(current, args)
+        );
+      }),
+    [rawRemoveCupMutation]
+  );
   const clearCoffeeMutation = useMutation(api.coffee.clear);
   const importBackupMutation = useMutation(api.migrations.importBackup);
   const upsertAttemptMutation = useMutation(api.telemetry.upsertAttempt);
@@ -154,6 +193,7 @@ export function useConvexSync(
       isConvexConnected,
       convexUser,
       convexCoffee,
+      convexCoffeeToday,
       convexSessions,
       vapidPublicKey,
       devicePushStatus,
@@ -163,6 +203,7 @@ export function useConvexSync(
       isConvexConnected,
       convexUser,
       convexCoffee,
+      convexCoffeeToday,
       convexSessions,
       vapidPublicKey,
       devicePushStatus,

@@ -22,6 +22,8 @@ import {
 } from '../services/notification/NotificationService';
 import { useConvexSync } from '../services/convex/useConvexSync';
 import { usePushSubscriptionSync } from '../hooks/usePushSubscriptionSync';
+import { useTodayKey } from '../hooks/useTodayKey';
+import { scheduleIdleWork, shouldPrefetchInBackground } from '../utils/idleScheduler';
 import { DEVICE_ID, TIMER_STORAGE_KEY } from './timer/timerPersistence';
 import { sanitizeProfile } from '../services/storage/guestRepositories';
 import {
@@ -138,12 +140,14 @@ export function computeLazySyncLoadFlags(params: {
   currentView: string;
   hasRequestedSessions: boolean;
   hasRequestedCoffee: boolean;
+  hasRequestedCoffeeToday?: boolean;
   hasRequestedVapidKey?: boolean;
   notificationsEnabled?: boolean;
 }): {
   needsMigrationHistory: boolean;
   loadSessions: boolean;
   loadCoffee: boolean;
+  loadCoffeeToday: boolean;
   loadVapidPublicKey: boolean;
 } {
   const needsMigrationHistory =
@@ -160,9 +164,12 @@ export function computeLazySyncLoadFlags(params: {
   const loadCoffee =
     params.hasRequestedCoffee ||
     needsMigrationHistory ||
-    params.currentView === 'coffee' ||
     params.currentView === 'stats' ||
     params.currentView === 'profile';
+
+  const loadCoffeeToday =
+    Boolean(params.hasRequestedCoffeeToday) ||
+    params.currentView === 'coffee';
 
   const loadVapidPublicKey =
     Boolean(params.hasRequestedVapidKey) ||
@@ -173,6 +180,7 @@ export function computeLazySyncLoadFlags(params: {
     needsMigrationHistory,
     loadSessions,
     loadCoffee,
+    loadCoffeeToday,
     loadVapidPublicKey,
   };
 }
@@ -238,8 +246,10 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const { flowError: oauthFlowError } = useOauth();
 
   const { currentView } = useNavigation();
+  const todayKey = useTodayKey();
   const [hasRequestedSessions, setHasRequestedSessions] = useState<boolean>(false);
   const [hasRequestedCoffee, setHasRequestedCoffee] = useState<boolean>(false);
+  const [hasRequestedCoffeeToday, setHasRequestedCoffeeToday] = useState<boolean>(false);
   const [hasRequestedVapidKey, setHasRequestedVapidKey] = useState<boolean>(false);
 
   const isAuthenticated =
@@ -249,8 +259,11 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (currentView === 'stats' || currentView === 'tags' || currentView === 'profile') {
       setHasRequestedSessions(true);
     }
-    if (currentView === 'coffee' || currentView === 'stats' || currentView === 'profile') {
+    if (currentView === 'stats' || currentView === 'profile') {
       setHasRequestedCoffee(true);
+    }
+    if (currentView === 'coffee') {
+      setHasRequestedCoffeeToday(true);
     }
     if (currentView === 'settings' || Boolean(localSettings.notificationsEnabled)) {
       setHasRequestedVapidKey(true);
@@ -261,24 +274,29 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (!isAuthenticated && !isConvexAuthLoading) {
       setHasRequestedSessions(false);
       setHasRequestedCoffee(false);
+      setHasRequestedCoffeeToday(false);
       setHasRequestedVapidKey(false);
     }
   }, [isAuthenticated, isConvexAuthLoading]);
 
   const localOwnerForSync = isAuthenticated ? getLocalDataOwner() : null;
-  const { loadSessions, loadCoffee, loadVapidPublicKey } = computeLazySyncLoadFlags({
-    isAuthenticated,
-    localOwner: localOwnerForSync,
-    currentView,
-    hasRequestedSessions,
-    hasRequestedCoffee,
-    hasRequestedVapidKey,
-    notificationsEnabled: Boolean(localSettings.notificationsEnabled),
-  });
+  const { loadSessions, loadCoffee, loadCoffeeToday, loadVapidPublicKey } =
+    computeLazySyncLoadFlags({
+      isAuthenticated,
+      localOwner: localOwnerForSync,
+      currentView,
+      hasRequestedSessions,
+      hasRequestedCoffee,
+      hasRequestedCoffeeToday,
+      hasRequestedVapidKey,
+      notificationsEnabled: Boolean(localSettings.notificationsEnabled),
+    });
 
   const convexSync = useConvexSync(isAuthenticated, {
     loadSessions,
     loadCoffee,
+    loadCoffeeToday,
+    todayKey,
     loadVapidPublicKey,
   });
   const {
@@ -315,6 +333,22 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     isAuthenticated,
     hasCloudUserResolved,
   });
+
+  // Pre-warm today's lightweight coffee query on browser idle after initial cloud hydration
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !hasCloudUserResolved ||
+      hasRequestedCoffeeToday ||
+      loadCoffee ||
+      !shouldPrefetchInBackground()
+    ) {
+      return;
+    }
+    return scheduleIdleWork(() => {
+      setHasRequestedCoffeeToday(true);
+    });
+  }, [isAuthenticated, hasCloudUserResolved, hasRequestedCoffeeToday, loadCoffee]);
 
   const isCloudWriteBlockedRef = useRef<boolean>(isCloudWriteBlocked);
   isCloudWriteBlockedRef.current = isCloudWriteBlocked;

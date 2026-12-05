@@ -6,6 +6,7 @@ import { Button } from './Button';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface RetryableLazyView<T extends React.ComponentType<any>> {
   getComponent: () => React.LazyExoticComponent<T>;
+  preload: () => Promise<void>;
   reset: () => void;
 }
 
@@ -14,9 +15,28 @@ export function createRetryableLazyView<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
 ): RetryableLazyView<T> {
   let currentLazy = React.lazy(loader);
+  let preloaded = false;
+  let inFlight: Promise<void> | null = null;
   return {
     getComponent: () => currentLazy,
+    preload: () => {
+      if (preloaded) return Promise.resolve();
+      if (inFlight) return inFlight;
+      inFlight = loader()
+        .then(() => {
+          preloaded = true;
+        })
+        .catch(() => {
+          // Swallow background prefetch failures (e.g. offline); navigation retries on demand
+        })
+        .finally(() => {
+          inFlight = null;
+        });
+      return inFlight;
+    },
     reset: () => {
+      preloaded = false;
+      inFlight = null;
       currentLazy = React.lazy(loader);
     },
   };
