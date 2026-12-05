@@ -255,9 +255,12 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const isAuthenticated =
     !isLoggingOut && isConvexAuthAuthenticated && !isConvexAuthLoading;
+  const isAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
 
   const prefetchViewData = useCallback(
     (view: 'timer' | 'coffee' | 'tags' | 'stats' | 'settings' | 'profile') => {
+      if (!isAuthenticatedRef.current) return;
       if (view === 'stats' || view === 'tags' || view === 'profile') {
         setHasRequestedSessions(true);
       }
@@ -275,11 +278,12 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     prefetchViewData(currentView);
     if (Boolean(localSettings.notificationsEnabled)) {
       setHasRequestedVapidKey(true);
     }
-  }, [currentView, localSettings.notificationsEnabled, prefetchViewData]);
+  }, [isAuthenticated, currentView, localSettings.notificationsEnabled, prefetchViewData]);
 
   useEffect(() => {
     if (!isAuthenticated && !isConvexAuthLoading) {

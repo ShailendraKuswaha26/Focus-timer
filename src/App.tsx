@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
-import { AppProvider, useAuthProfile, useNavigation } from './context/AppContext';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
+import { AppProvider, useNavigation } from './context/AppContext';
 import { TimerProvider } from './context/TimerContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -36,6 +36,10 @@ const PREFETCH_VIEW_ORDER: ReadonlyArray<keyof typeof lazySecondaryViews> = [
   'profile',
 ];
 
+function preloadSecondaryView(view: keyof typeof lazySecondaryViews): void {
+  void lazySecondaryViews[view].preload();
+}
+
 const ViewLoadingFallback: React.FC = () => (
   <div
     className="w-full max-w-3xl mx-auto py-10 px-4 flex flex-col gap-4 animate-pulse"
@@ -50,18 +54,9 @@ const ViewLoadingFallback: React.FC = () => (
 
 const MainContent: React.FC = () => {
   const { currentView, setCurrentView } = useNavigation();
-  const { prefetchViewData } = useAuthProfile();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewRetryNonce, setViewRetryNonce] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
-
-  const handlePrefetchView = useCallback(
-    (view: keyof typeof lazySecondaryViews) => {
-      void lazySecondaryViews[view].preload();
-      prefetchViewData(view);
-    },
-    [prefetchViewData]
-  );
 
   // Prefetch all secondary view chunks in parallel once the browser is idle
   useEffect(() => {
@@ -139,7 +134,7 @@ const MainContent: React.FC = () => {
       <Sidebar
         isOpenOnMobile={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        onPrefetchView={handlePrefetchView}
+        onPrefetchView={preloadSecondaryView}
       />
 
       {/* Main Workspace Area with offset for the collapsed rail */}
