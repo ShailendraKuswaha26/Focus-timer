@@ -3,16 +3,21 @@ import { Coffee, Tag, BarChart3, Settings, User } from 'lucide-react';
 import { EggTimerIcon } from '../ui/EggTimerIcon';
 import { useNavigation } from '../../context/NavigationContext';
 import { useAuthProfile } from '../../context/AuthProfileContext';
+import { shouldPrefetchInBackground } from '../../utils/idleScheduler';
 import { clsx } from 'clsx';
+
+type SecondaryView = 'coffee' | 'tags' | 'stats' | 'settings' | 'profile';
 
 interface SidebarProps {
   isOpenOnMobile?: boolean;
   onCloseMobile?: () => void;
+  onPrefetchView?: (view: SecondaryView) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   isOpenOnMobile = false,
   onCloseMobile,
+  onPrefetchView,
 }) => {
   const { currentView, setCurrentView } = useNavigation();
   const {
@@ -22,9 +27,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     isExpectingCloudSession,
     isCloudUserHydrating,
     cloudSnapshot,
+    prefetchViewData,
   } = useAuthProfile();
   const hasCachedCloudProfile = isExpectingCloudSession && Boolean(cloudSnapshot?.profile);
   const isProfileSkeleton = isCloudUserHydrating && !hasCachedCloudProfile;
+
+  const triggerPrefetch = (view: SecondaryView, speculative: boolean) => {
+    if (speculative && !shouldPrefetchInBackground()) return;
+    onPrefetchView?.(view);
+    prefetchViewData(view);
+  };
 
   // Navigation items without the duplicate timer item; the top title routes home
   const navItems = [
@@ -107,6 +119,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
+                  onMouseEnter={() => triggerPrefetch(item.id, true)}
+                  onFocus={() => triggerPrefetch(item.id, true)}
+                  onPointerDown={() => triggerPrefetch(item.id, false)}
                   aria-current={isActive ? 'page' : undefined}
                   title={item.label}
                   className={clsx(
@@ -138,6 +153,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => handleNav('profile')}
+            onMouseEnter={() => triggerPrefetch('profile', true)}
+            onFocus={() => triggerPrefetch('profile', true)}
+            onPointerDown={() => triggerPrefetch('profile', false)}
             aria-current={isProfileActive ? 'page' : undefined}
             title="Profile"
             className={clsx(

@@ -28,6 +28,7 @@ export interface DataContextValue {
   sessions: CompletedSession[];
   recordSession: (session: Omit<CompletedSession, 'id'> & { id?: string }) => Promise<CompletedSession>;
   coffeeCups: CoffeeCup[];
+  todayCoffeeCups: CoffeeCup[];
   addCoffeeCup: (tagId: string | null, date?: string) => Promise<CoffeeCup>;
   removeCoffeeCup: (date?: string, tagId?: string | null, cupId?: string) => Promise<boolean>;
   exportBackup: () => BackupData;
@@ -77,6 +78,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const {
     coffeeCups,
+    todayCoffeeCups,
     setCoffeeCups,
     addCoffeeCup,
     removeCoffeeCup,
@@ -146,6 +148,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessions,
       recordSession,
       coffeeCups,
+      todayCoffeeCups,
       addCoffeeCup,
       removeCoffeeCup,
       exportBackup,
@@ -165,6 +168,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessions,
       recordSession,
       coffeeCups,
+      todayCoffeeCups,
       addCoffeeCup,
       removeCoffeeCup,
       exportBackup,

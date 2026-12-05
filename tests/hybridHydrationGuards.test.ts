@@ -210,6 +210,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
         currentView: 'timer',
         hasRequestedSessions: false,
         hasRequestedCoffee: false,
+        hasRequestedCoffeeToday: false,
         hasRequestedVapidKey: false,
         notificationsEnabled: false,
       })
@@ -217,6 +218,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: false,
       loadSessions: false,
       loadCoffee: false,
+      loadCoffeeToday: false,
       loadVapidPublicKey: false,
     });
   });
@@ -233,7 +235,8 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
     ).toEqual({
       needsMigrationHistory: false,
       loadSessions: false,
-      loadCoffee: true,
+      loadCoffee: false,
+      loadCoffeeToday: true,
       loadVapidPublicKey: false,
     });
 
@@ -249,6 +252,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: false,
       loadSessions: true,
       loadCoffee: false,
+      loadCoffeeToday: false,
       loadVapidPublicKey: false,
     });
 
@@ -264,6 +268,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: false,
       loadSessions: true,
       loadCoffee: true,
+      loadCoffeeToday: false,
       loadVapidPublicKey: false,
     });
   });
@@ -281,6 +286,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: true,
       loadSessions: true,
       loadCoffee: true,
+      loadCoffeeToday: false,
       loadVapidPublicKey: false,
     });
 
@@ -296,6 +302,7 @@ describe('Lazy sync & cloud write-block guard helpers', () => {
       needsMigrationHistory: true,
       loadSessions: true,
       loadCoffee: true,
+      loadCoffeeToday: false,
       loadVapidPublicKey: false,
     });
   });
