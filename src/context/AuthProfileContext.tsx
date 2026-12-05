@@ -221,6 +221,7 @@ export interface AuthProfileContextValue {
   convexSync: ReturnType<typeof useConvexSync>;
   pushStatus: PushSubscriptionStatus;
   syncPushSubscription: () => Promise<{ ok: boolean; status: PushSubscriptionStatus; reason?: string }>;
+  prefetchViewData: (view: 'timer' | 'coffee' | 'tags' | 'stats' | 'settings' | 'profile') => void;
 }
 
 const AuthProfileContext = createContext<AuthProfileContextValue | null>(null);
@@ -255,20 +256,30 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const isAuthenticated =
     !isLoggingOut && isConvexAuthAuthenticated && !isConvexAuthLoading;
 
+  const prefetchViewData = useCallback(
+    (view: 'timer' | 'coffee' | 'tags' | 'stats' | 'settings' | 'profile') => {
+      if (view === 'stats' || view === 'tags' || view === 'profile') {
+        setHasRequestedSessions(true);
+      }
+      if (view === 'stats' || view === 'profile') {
+        setHasRequestedCoffee(true);
+      }
+      if (view === 'coffee') {
+        setHasRequestedCoffeeToday(true);
+      }
+      if (view === 'settings') {
+        setHasRequestedVapidKey(true);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
-    if (currentView === 'stats' || currentView === 'tags' || currentView === 'profile') {
-      setHasRequestedSessions(true);
-    }
-    if (currentView === 'stats' || currentView === 'profile') {
-      setHasRequestedCoffee(true);
-    }
-    if (currentView === 'coffee') {
-      setHasRequestedCoffeeToday(true);
-    }
-    if (currentView === 'settings' || Boolean(localSettings.notificationsEnabled)) {
+    prefetchViewData(currentView);
+    if (Boolean(localSettings.notificationsEnabled)) {
       setHasRequestedVapidKey(true);
     }
-  }, [currentView, localSettings.notificationsEnabled]);
+  }, [currentView, localSettings.notificationsEnabled, prefetchViewData]);
 
   useEffect(() => {
     if (!isAuthenticated && !isConvexAuthLoading) {
@@ -334,21 +345,24 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
     hasCloudUserResolved,
   });
 
-  // Pre-warm today's lightweight coffee query on browser idle after initial cloud hydration
+  // Pre-warm history queries on browser idle after initial cloud hydration so all tabs are ready
   useEffect(() => {
     if (
       !isAuthenticated ||
       !hasCloudUserResolved ||
-      hasRequestedCoffeeToday ||
-      loadCoffee ||
+      (hasRequestedSessions && hasRequestedCoffee) ||
       !shouldPrefetchInBackground()
     ) {
       return;
     }
-    return scheduleIdleWork(() => {
-      setHasRequestedCoffeeToday(true);
-    });
-  }, [isAuthenticated, hasCloudUserResolved, hasRequestedCoffeeToday, loadCoffee]);
+    return scheduleIdleWork(
+      () => {
+        setHasRequestedSessions(true);
+        setHasRequestedCoffee(true);
+      },
+      { timeoutMs: 1500, fallbackDelayMs: 400 }
+    );
+  }, [isAuthenticated, hasCloudUserResolved, hasRequestedSessions, hasRequestedCoffee]);
 
   const isCloudWriteBlockedRef = useRef<boolean>(isCloudWriteBlocked);
   isCloudWriteBlockedRef.current = isCloudWriteBlocked;
@@ -847,6 +861,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       convexSync,
       pushStatus,
       syncPushSubscription,
+      prefetchViewData,
     }),
     [
       auth,
@@ -869,6 +884,7 @@ export const AuthProfileProvider: React.FC<{ children: React.ReactNode }> = ({ c
       convexSync,
       pushStatus,
       syncPushSubscription,
+      prefetchViewData,
     ]
   );
 

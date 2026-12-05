@@ -8,11 +8,13 @@ import { clsx } from 'clsx';
 interface SidebarProps {
   isOpenOnMobile?: boolean;
   onCloseMobile?: () => void;
+  onPrefetchView?: (view: 'coffee' | 'tags' | 'stats' | 'settings' | 'profile') => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   isOpenOnMobile = false,
   onCloseMobile,
+  onPrefetchView,
 }) => {
   const { currentView, setCurrentView } = useNavigation();
   const {
@@ -107,6 +109,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
+                  onMouseEnter={() => onPrefetchView?.(item.id)}
+                  onFocus={() => onPrefetchView?.(item.id)}
+                  onPointerDown={() => onPrefetchView?.(item.id)}
                   aria-current={isActive ? 'page' : undefined}
                   title={item.label}
                   className={clsx(
@@ -138,6 +143,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => handleNav('profile')}
+            onMouseEnter={() => onPrefetchView?.('profile')}
+            onFocus={() => onPrefetchView?.('profile')}
+            onPointerDown={() => onPrefetchView?.('profile')}
             aria-current={isProfileActive ? 'page' : undefined}
             title="Profile"
             className={clsx(

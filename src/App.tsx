@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, Suspense } from 'react';
-import { AppProvider, useNavigation } from './context/AppContext';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
+import { AppProvider, useAuthProfile, useNavigation } from './context/AppContext';
 import { TimerProvider } from './context/TimerContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -50,26 +50,30 @@ const ViewLoadingFallback: React.FC = () => (
 
 const MainContent: React.FC = () => {
   const { currentView, setCurrentView } = useNavigation();
+  const { prefetchViewData } = useAuthProfile();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewRetryNonce, setViewRetryNonce] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
 
-  // Prefetch secondary view chunks in the background once the browser is idle
+  const handlePrefetchView = useCallback(
+    (view: keyof typeof lazySecondaryViews) => {
+      void lazySecondaryViews[view].preload();
+      prefetchViewData(view);
+    },
+    [prefetchViewData]
+  );
+
+  // Prefetch all secondary view chunks in parallel once the browser is idle
   useEffect(() => {
     if (!shouldPrefetchInBackground()) return;
-    let cancelled = false;
-    const cancelIdle = scheduleIdleWork(() => {
-      void (async () => {
-        for (const viewKey of PREFETCH_VIEW_ORDER) {
-          if (cancelled) return;
-          await lazySecondaryViews[viewKey].preload();
-        }
-      })();
-    });
-    return () => {
-      cancelled = true;
-      cancelIdle();
-    };
+    return scheduleIdleWork(
+      () => {
+        void Promise.all(
+          PREFETCH_VIEW_ORDER.map((viewKey) => lazySecondaryViews[viewKey].preload())
+        );
+      },
+      { timeoutMs: 1500, fallbackDelayMs: 400 }
+    );
   }, []);
 
   // Scroll to top when switching views on mobile
@@ -135,6 +139,7 @@ const MainContent: React.FC = () => {
       <Sidebar
         isOpenOnMobile={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        onPrefetchView={handlePrefetchView}
       />
 
       {/* Main Workspace Area with offset for the collapsed rail */}
