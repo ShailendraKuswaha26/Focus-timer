@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { AppProvider, useNavigation } from './context/AppContext';
 import { TimerProvider } from './context/TimerContext';
 import { Sidebar } from './components/layout/Sidebar';
@@ -128,6 +128,16 @@ const MainContent: React.FC = () => {
     };
   }, [mobileMenuOpen]);
 
+  const activeSecondaryView = useMemo(() => {
+    if (currentView === 'timer') return null;
+    const lazyView = lazySecondaryViews[currentView];
+    return {
+      lazyView,
+      Component: lazyView.getComponent(),
+      boundaryKey: `${currentView}-${viewRetryNonce}`,
+    };
+  }, [currentView, viewRetryNonce]);
+
   return (
     <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden lg:h-screen lg:w-screen flex lg:overflow-hidden bg-md-background">
       {/* Left Collapsible Rail / Sidebar */}
@@ -147,27 +157,22 @@ const MainContent: React.FC = () => {
             <TimerWorkspace isActiveView={currentView === 'timer'} />
           </div>
 
-          {currentView !== 'timer' && (() => {
-            const activeLazyView = lazySecondaryViews[currentView];
-            const ActiveSecondaryView = activeLazyView.getComponent();
-            const boundaryKey = `${currentView}-${viewRetryNonce}`;
-            return (
-              <ViewErrorBoundary
-                key={boundaryKey}
-                resetKey={boundaryKey}
-                onError={() => activeLazyView.reset()}
-                onRetry={() => {
-                  activeLazyView.reset();
-                  setViewRetryNonce((n) => n + 1);
-                }}
-                onReturnToTimer={() => setCurrentView('timer')}
-              >
-                <Suspense fallback={<ViewLoadingFallback />}>
-                  <ActiveSecondaryView />
-                </Suspense>
-              </ViewErrorBoundary>
-            );
-          })()}
+          {activeSecondaryView && (
+            <ViewErrorBoundary
+              key={activeSecondaryView.boundaryKey}
+              resetKey={activeSecondaryView.boundaryKey}
+              onError={() => activeSecondaryView.lazyView.reset()}
+              onRetry={() => {
+                activeSecondaryView.lazyView.reset();
+                setViewRetryNonce((n) => n + 1);
+              }}
+              onReturnToTimer={() => setCurrentView('timer')}
+            >
+              <Suspense fallback={<ViewLoadingFallback />}>
+                <activeSecondaryView.Component />
+              </Suspense>
+            </ViewErrorBoundary>
+          )}
         </main>
       </div>
     </div>

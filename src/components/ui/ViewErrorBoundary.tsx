@@ -5,7 +5,7 @@ import { Button } from './Button';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface RetryableLazyView<T extends React.ComponentType<any>> {
-  getComponent: () => React.LazyExoticComponent<T>;
+  getComponent: () => T | React.LazyExoticComponent<T>;
   preload: () => Promise<void>;
   reset: () => void;
 }
@@ -14,30 +14,45 @@ export interface RetryableLazyView<T extends React.ComponentType<any>> {
 export function createRetryableLazyView<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
 ): RetryableLazyView<T> {
-  let currentLazy = React.lazy(loader);
-  let preloaded = false;
-  let inFlight: Promise<void> | null = null;
-  return {
-    getComponent: () => currentLazy,
-    preload: () => {
-      if (preloaded) return Promise.resolve();
-      if (inFlight) return inFlight;
-      inFlight = loader()
-        .then(() => {
-          preloaded = true;
-        })
-        .catch(() => {
-          // Swallow background prefetch failures (e.g. offline); navigation retries on demand
+  let resolvedComponent: T | null = null;
+  let inFlight: Promise<{ default: T }> | null = null;
+
+  const load = (): Promise<{ default: T }> => {
+    if (resolvedComponent) {
+      return Promise.resolve({ default: resolvedComponent });
+    }
+    if (!inFlight) {
+      const pending = loader()
+        .then((mod) => {
+          if (inFlight === pending) {
+            resolvedComponent = mod.default;
+          }
+          return mod;
         })
         .finally(() => {
-          inFlight = null;
+          if (inFlight === pending) {
+            inFlight = null;
+          }
         });
-      return inFlight;
-    },
+      inFlight = pending;
+    }
+    return inFlight;
+  };
+
+  let currentLazy = React.lazy(load);
+
+  return {
+    getComponent: () => resolvedComponent ?? currentLazy,
+    preload: () =>
+      load()
+        .then(() => undefined)
+        .catch(() => {
+          // Swallow background prefetch failures (e.g. offline); navigation retries on demand
+        }),
     reset: () => {
-      preloaded = false;
+      resolvedComponent = null;
       inFlight = null;
-      currentLazy = React.lazy(loader);
+      currentLazy = React.lazy(load);
     },
   };
 }
