@@ -1,5 +1,6 @@
 // @vitest-environment node
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   OPTIMISTIC_CUP_ID_PREFIX,
@@ -165,6 +166,78 @@ describe('createRetryableLazyView preload()', () => {
     view.reset();
     await view.preload();
     expect(loader).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns the resolved component directly after preload so Suspense renders synchronously without fallback', async () => {
+    const LoadedView: React.FC = () => React.createElement('div', null, 'Loaded view');
+    const loader = vi.fn(async () => ({ default: LoadedView }));
+    const view = createRetryableLazyView(loader);
+
+    // Before preload finishes, getComponent() returns the lazy wrapper
+    expect(view.getComponent()).not.toBe(LoadedView);
+
+    await view.preload();
+
+    // After preload resolves, getComponent() returns the concrete component directly
+    const ActiveView = view.getComponent();
+    expect(ActiveView).toBe(LoadedView);
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        React.Suspense,
+        { fallback: React.createElement('div', null, 'Skeleton fallback') },
+        React.createElement(ActiveView)
+      )
+    );
+    expect(html).toBe('<div>Loaded view</div>');
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    // Reset clears the cached component back to a lazy wrapper
+    view.reset();
+    expect(view.getComponent()).not.toBe(LoadedView);
+  });
+
+  it('shares an in-flight preload promise with React.lazy and ignores stale resolutions after reset', async () => {
+    const ViewV1: React.FC = () => React.createElement('div', null, 'v1');
+    const ViewV2: React.FC = () => React.createElement('div', null, 'v2');
+
+    let resolveFirst!: (mod: { default: React.FC }) => void;
+    const firstPromise = new Promise<{ default: React.FC }>((resolve) => {
+      resolveFirst = resolve;
+    });
+
+    const loader = vi
+      .fn<() => Promise<{ default: React.FC }>>()
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce({ default: ViewV2 });
+
+    const view = createRetryableLazyView(loader);
+
+    // Start preload and immediately trigger React.lazy before it settles
+    const preloadPromise = view.preload();
+    const lazyComp = view.getComponent() as unknown as {
+      _init: (payload: unknown) => React.ComponentType;
+      _payload: unknown;
+    };
+    let thrownPromise: unknown = null;
+    try {
+      lazyComp._init(lazyComp._payload);
+    } catch (thrown) {
+      thrownPromise = thrown;
+    }
+    expect(thrownPromise).toBeInstanceOf(Promise);
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    // Reset while firstPromise is still in flight; stale resolution must not repopulate cache
+    view.reset();
+    resolveFirst({ default: ViewV1 });
+    await preloadPromise;
+    expect(view.getComponent()).not.toBe(ViewV1);
+
+    // Next preload resolves cleanly to v2
+    await view.preload();
+    expect(view.getComponent()).toBe(ViewV2);
+    expect(loader).toHaveBeenCalledTimes(2);
   });
 });
 
