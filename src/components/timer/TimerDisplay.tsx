@@ -22,6 +22,7 @@ interface TimerDisplayProps {
  * 4-corner squaring, ensuring the donut maintains its round circular form while feeling
  * fluid, living, and gently alive.
  */
+
 function getWavyPath(
   center: number,
   radius: number,
@@ -34,16 +35,55 @@ function getWavyPath(
   let prevX = 0;
   let prevY = 0;
 
-  // Gentle, uniform radial breathing that preserves circular integrity
+  // Gentle breathing motion
   const breath = morphFactor * 0.9 * Math.sin(phase * 0.6);
-  // Odd harmonic undulations (3-lobe and 5-lobe): prevents 4-corner squaring
-  const amp1 = morphFactor * 1.5; // Primary gentle 3-point liquid undulation
-  const amp2 = morphFactor * 0.7; // Secondary 5-point micro-ripple for organic life
+
+  // Subtle organic waves
+  const amp1 = morphFactor * 1.5;
+  const amp2 = morphFactor * 0.7;
+
+  // An occasional pulse creates the feeling of life inside the ring.
+  // The pulse rises and falls smoothly instead of appearing suddenly.
+  const spikePulse = Math.pow(
+    Math.max(0, Math.sin(phase * 0.22)),
+    8
+  );
+
+  // Slowly moving protrusions
+  const spikeCenter1 = phase * 0.13;
+  const spikeCenter2 = spikeCenter1 + 2.4;
+
+  const angularDistance = (a: number, b: number) =>
+    Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
   for (let i = 0; i <= samples; i++) {
-    const alpha = (i / samples) * 2 * Math.PI; // 0 to 2pi clockwise starting at 12 o'clock
-    // Using odd frequencies (3 * alpha and 5 * alpha) guarantees no 90-degree corner flattening
-    const r = radius + breath + amp1 * Math.sin(3 * alpha - phase) + amp2 * Math.sin(5 * alpha + phase * 1.2);
+    const alpha = (i / samples) * 2 * Math.PI;
+
+    const wave =
+      amp1 * Math.sin(3 * alpha - phase) +
+      amp2 * Math.sin(5 * alpha + phase * 1.2);
+
+    // Narrow, smooth spikes that occasionally emerge from the ring.
+    const spike1 =
+      8 *
+      spikePulse *
+      Math.exp(
+        -Math.pow(angularDistance(alpha, spikeCenter1) / 0.13, 2)
+      );
+
+    const spike2 =
+      5 *
+      spikePulse *
+      Math.exp(
+        -Math.pow(angularDistance(alpha, spikeCenter2) / 0.16, 2)
+      );
+
+    const r =
+      radius +
+      breath +
+      wave +
+      morphFactor * (spike1 + spike2);
+
     const x = center + r * Math.sin(alpha);
     const y = center - r * Math.cos(alpha);
 
@@ -53,9 +93,11 @@ function getWavyPath(
       path += ` L ${x.toFixed(2)} ${y.toFixed(2)}`;
       length += Math.hypot(x - prevX, y - prevY);
     }
+
     prevX = x;
     prevY = y;
   }
+
   return { path, length };
 }
 
